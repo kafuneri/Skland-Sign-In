@@ -586,6 +586,51 @@ notify:
   assert.equal(defaultAuthJson.schedule.cronSecretEnabled, true);
   assert.ok(!JSON.stringify(defaultAuthJson).includes(env.CRON_SECRET), "Must never leak CRON_SECRET");
 
+  // Space-free HH:MM env vars (recommended for EdgeOne web console)
+  const hhmmEnv = {
+    ...env,
+    CRON_PRIMARY: "08:15",
+    CRON_RETRY: "08:45",
+  };
+  const hhmmResp = await configRoute.onRequestGet(
+    makeCtx("https://example.edgeone.cool/api/config", { headers: { cookie: cookiePair } }, hhmmEnv)
+  );
+  const hhmmJson = await hhmmResp.json();
+  assert.equal(hhmmJson.schedule.primary.cron, "15 8 * * *");
+  assert.equal(hhmmJson.schedule.retry.cron, "45 8 * * *");
+  assert.equal(hhmmJson.schedule.display, "08:15 / 08:45");
+  assert.equal(hhmmJson.schedule.cronSecretEnabled, true);
+  assert.ok(!JSON.stringify(hhmmJson).includes(env.CRON_SECRET), "Must never leak CRON_SECRET");
+
+  // Underscore-delimited 5-field Cron + disabled retry
+  const underscoreEnv = {
+    ...env,
+    CRON_PRIMARY: "20_9_*_*_1-5",
+    CRON_RETRY: "off",
+  };
+  const underscoreResp = await configRoute.onRequestGet(
+    makeCtx("https://example.edgeone.cool/api/config", { headers: { cookie: cookiePair } }, underscoreEnv)
+  );
+  const underscoreJson = await underscoreResp.json();
+  assert.equal(underscoreJson.schedule.primary.cron, "20 9 * * 1-5");
+  assert.equal(underscoreJson.schedule.retry, null);
+  assert.equal(underscoreJson.schedule.display, "20 9 * * 1-5");
+
+  // Invalid time/cron falls back to defaults
+  const invalidEnv = {
+    ...env,
+    CRON_PRIMARY: "25:99",
+    CRON_RETRY: "invalid",
+  };
+  const invalidResp = await configRoute.onRequestGet(
+    makeCtx("https://example.edgeone.cool/api/config", { headers: { cookie: cookiePair } }, invalidEnv)
+  );
+  const invalidJson = await invalidResp.json();
+  assert.equal(invalidJson.schedule.primary.cron, "0 7 * * *");
+  assert.equal(invalidJson.schedule.retry.cron, "30 7 * * *");
+  assert.equal(invalidJson.schedule.display, "07:00 / 07:30");
+
+  // Backwards-compatible space-separated 5-field Cron
   const customEnv = {
     ...env,
     CRON_PRIMARY: "15 8 * * *",

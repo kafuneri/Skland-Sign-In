@@ -9,8 +9,9 @@
 * **Blob 加密动态配置**：原生使用 `@edgeone/pages-blob`（`consistency: "strong"`），整份 `config.yaml` 使用 **AES-256-GCM** 加密保存，告别环境变量 1000 字节上限。
 * **100% 兼容原版 `config.yaml`**：支持可视化表单编辑，也支持直接粘贴导入/导出原仓库的 `config.yaml`（表单保存自动保留未启用或后续扩展的渠道字段）。
 * **120 秒安全超时预算 + 环境变量驱动定时与自动补签**：[edgeone.json](./edgeone.json) 声明 `cloudFunctions.maxDuration: 120`，并在构建阶段通过 [scripts/build-config.mjs](./scripts/build-config.mjs)（`npm run build`）读取环境变量生成两条每日定时任务：
-  * `CRON_PRIMARY`（默认 `0 7 * * *`，即北京时间 `07:00`）：主任务签到（支持 0–45 秒随机延时）
-  * `CRON_RETRY`（默认 `30 7 * * *`，即北京时间 `07:30`；设为 `off` 可关闭）：自动补签（若主任务已全员成功则幂等跳过，仅补签失败账号）
+  * `CRON_PRIMARY`（推荐 `07:00`，默认对应 Cron `0 7 * * *`）：主任务签到（支持 0–45 秒随机延时）
+  * `CRON_RETRY`（推荐 `07:30`，默认对应 Cron `30 7 * * *`；设为 `off` 可关闭）：自动补签（若主任务已全员成功则幂等跳过，仅补签失败账号）
+  * 注：由于 EdgeOne 控制台环境变量值禁止包含空格，请使用 `HH:MM` 格式（如 `07:00`、`07:30`）或下划线分隔的 5 段式 Cron（如 `0_7_*_*_1-5`）；标准空格 Cron 仍兼容。
   * **公开仓库也可安全启用 `CRON_SECRET`**：[scripts/build-config.mjs](./scripts/build-config.mjs) 会在构建阶段自动将 `process.env.CRON_SECRET` 注入到 `schedules[].payload.secret`，公开代码库中无需写入任何密钥（注意：若在本地设置了 `CRON_SECRET` 后执行 `npm run build`，会原地改写 `edgeone.json`，切勿将含密钥的 `edgeone.json` 提交到 Git；本地测试请使用 `--out /tmp/...`）。
   * **WebUI 动态展示**：控制台「每日定时计划」卡片自动读取并展示当前环境变量生效的执行时间与保护模式。
 * **全量 11 种通知渠道**：完整支持 Qmsg 酱（兼容 3.0）、OneBot V11、电子邮件（SMTP）、企业微信、微信服务号、Server 酱 Turbo、Server 酱³、Bark、Telegram Bot、钉钉（含 SEC 加签）、自定义 Webhook。
@@ -30,7 +31,7 @@
    * `ADMIN_PASSWORD`（**必填**）：WebUI 登录密码；若未设置 `CONFIG_ENCRYPT_KEY`，同时用于派生 Blob 配置的 AES-256-GCM 加密密钥。
    * `CONFIG_ENCRYPT_KEY`（可选，推荐）：独立的配置加密密钥，设置后修改登录密码无需重新加密配置。
    * `CRON_SECRET`（可选，推荐）：保护 `/api/cron/sign-in` 接口；设置后在重新部署构建时由 `npm run build`（[scripts/build-config.mjs](./scripts/build-config.mjs)）自动注入到 `edgeone.json` 的定时任务载荷中，无需修改仓库文件（不设则回退为 `edgeone.cron_window` 北京时间允许窗口 + 当日幂等锁校验）。
-   * `CRON_PRIMARY` / `CRON_RETRY`（可选）：5 段式 Cron 表达式（默认 `0 7 * * *` / `30 7 * * *`，时区 `Asia/Shanghai`；`CRON_RETRY=off` 可关闭补签），**修改后需重新部署生效**。
+   * `CRON_PRIMARY` / `CRON_RETRY`（可选）：推荐填写无空格 `HH:MM`（默认 `07:00` / `07:30`，时区 `Asia/Shanghai`；`CRON_RETRY=off` 可关闭补签），也支持下划线分隔的 5 段式 Cron（如 `0_7_*_*_1-5`）；由于 EdgeOne 控制台环境变量值不支持空格，请勿直接填写带空格的 Cron 表达式。**修改后需重新部署生效**。
 6. 触发一次**重新部署**，部署完成后点击控制台「预览」按钮打开 WebUI 登录并添加账号、通知渠道即可。
 
 ---

@@ -13,32 +13,35 @@ const NOTIFIER_SPECS = [
   {
     key: "qmsg",
     label: "Qmsg 酱",
+    note: "使用 Qmsg 3.0 时接口地址需包含 /v3 路径。",
     fields: [
       { name: "key", label: "Qmsg Key", type: "password" },
-      { name: "base_url", label: "接口地址 (Qmsg 3.0 需带 /v3)", placeholder: "https://qmsg.zendee.cn/v3" },
+      { name: "base_url", label: "接口地址", placeholder: "https://qmsg.zendee.cn/v3" },
     ],
   },
   {
     key: "onebot",
-    label: "OneBot V11 (NapCat / go-cqhttp)",
+    label: "OneBot V11",
+    note: "兼容 NapCat、go-cqhttp、SnowLuma 等实现，多个 QQ 号用英文逗号分隔。",
     fields: [
       { name: "url", label: "HTTP 接口地址", placeholder: "http://127.0.0.1:3000" },
-      { name: "access_token", label: "Access Token (可选)", type: "password" },
-      { name: "private_ids", label: "私聊 QQ 号 (逗号分隔)", isArray: true },
-      { name: "group_ids", label: "群聊 QQ 号 (逗号分隔)", isArray: true },
+      { name: "access_token", label: "Access Token", type: "password", placeholder: "可选" },
+      { name: "private_ids", label: "私聊 QQ 号", isArray: true, placeholder: "多个用逗号分隔" },
+      { name: "group_ids", label: "群聊 QQ 号", isArray: true, placeholder: "多个用逗号分隔" },
     ],
   },
   {
     key: "email",
     label: "电子邮件 (SMTP)",
+    note: "建议使用 465 端口（启用 SSL）或 587 端口（关闭 SSL，使用 STARTTLS）。",
     fields: [
-      { name: "smtp_host", label: "SMTP 服务器 (如 smtp.qq.com)", placeholder: "smtp.qq.com" },
-      { name: "smtp_port", label: "端口 (SSL 465 / STARTTLS 587)", type: "number", placeholder: "465" },
-      { name: "use_ssl", label: "启用 SSL (465 选 true / 587 选 false)", isBoolean: true },
+      { name: "smtp_host", label: "SMTP 服务器", placeholder: "如 smtp.qq.com" },
+      { name: "smtp_port", label: "端口", type: "number", placeholder: "465" },
+      { name: "use_ssl", label: "启用 SSL", isBoolean: true },
       { name: "username", label: "邮箱账号" },
-      { name: "password", label: "邮箱密码或客户端授权码", type: "password" },
-      { name: "sender", label: "发件人地址 (可选，默认同账号)" },
-      { name: "receiver", label: "收件人邮箱地址" },
+      { name: "password", label: "密码 / 授权码", type: "password" },
+      { name: "sender", label: "发件人地址", placeholder: "可选，默认同邮箱账号" },
+      { name: "receiver", label: "收件人地址" },
     ],
   },
   {
@@ -48,7 +51,8 @@ const NOTIFIER_SPECS = [
   },
   {
     key: "wechat_mp",
-    label: "微信服务号 (模板消息 · 需注意微信 IP 白名单限制)",
+    label: "微信服务号",
+    note: "通过模板消息推送；EdgeOne 免费版无固定出口 IP，使用前需确认公众号接口 IP 白名单设置。",
     fields: [
       { name: "app_id", label: "AppID" },
       { name: "app_secret", label: "AppSecret", type: "password" },
@@ -58,27 +62,28 @@ const NOTIFIER_SPECS = [
   },
   {
     key: "serverchan",
-    label: "Server 酱 (Turbo)",
+    label: "Server 酱 Turbo",
     fields: [{ name: "send_key", label: "SendKey", type: "password" }],
   },
   {
     key: "serverchan3",
     label: "Server 酱³",
     fields: [
-      { name: "send_key", label: "SendKey (多个可用逗号分隔)", type: "password" },
+      { name: "send_key", label: "SendKey", type: "password", placeholder: "多个可用逗号分隔" },
     ],
   },
   {
     key: "bark",
-    label: "Bark (iOS)",
+    label: "Bark",
+    note: "支持官方服务与自建 Bark Server，多个设备 Key 可用英文逗号分隔。",
     fields: [
-      { name: "key", label: "设备 Key (多设备逗号分隔)", type: "password" },
+      { name: "key", label: "设备 Key", type: "password", placeholder: "多设备用逗号分隔" },
       { name: "base_url", label: "服务地址", placeholder: "https://api.day.app" },
       { name: "group", label: "通知分组", placeholder: "Skland" },
       { name: "sound", label: "铃声", placeholder: "可选" },
       { name: "icon", label: "图标 URL", placeholder: "可选" },
       { name: "url", label: "跳转 URL", placeholder: "可选" },
-      { name: "level", label: "通知级别 (active/timeSensitive/passive/critical)", placeholder: "可选" },
+      { name: "level", label: "通知级别", placeholder: "active / timeSensitive / passive / critical" },
     ],
   },
   {
@@ -95,17 +100,18 @@ const NOTIFIER_SPECS = [
     label: "钉钉群机器人",
     fields: [
       { name: "webhook_url", label: "Webhook URL", type: "password" },
-      { name: "secret", label: "加签密钥 (SEC 开头，可选)", type: "password" },
+      { name: "secret", label: "加签密钥", type: "password", placeholder: "SEC 开头，可选" },
     ],
   },
   {
     key: "custom_webhook",
     label: "自定义 Webhook",
+    note: "Body 模板支持 JSON 对象或纯文本，可使用 {{message}} 占位符插入签到结果。",
     fields: [
       { name: "url", label: "Webhook URL" },
-      { name: "method", label: "HTTP Method (POST / GET / PUT / PATCH)", placeholder: "POST" },
-      { name: "headers", label: "Headers (JSON 对象)", isJson: true },
-      { name: "body_template", label: "Body 模板 (JSON 对象或文本，含 {{message}})", isJsonOrText: true },
+      { name: "method", label: "HTTP 方法", placeholder: "POST / GET / PUT / PATCH" },
+      { name: "headers", label: "Headers", isJson: true, placeholder: "JSON 对象，可选" },
+      { name: "body_template", label: "Body 模板", isJsonOrText: true, placeholder: "含 {{message}}" },
     ],
   },
 ];
@@ -167,14 +173,13 @@ function updateScheduleUI(schedule) {
     }`;
   }
   if (hintEl) {
-    const modeDesc = schedule.retry ? "主任务 + 自动补签" : "仅主任务";
-    const secDesc = schedule.cronSecretEnabled ? "CRON_SECRET 已保护" : "时间窗口模式";
-    hintEl.textContent = `${schedule.timezone || "Asia/Shanghai"}（${modeDesc} · ${secDesc}）`;
+    const modeDesc = schedule.retry ? "主任务与自动补签" : "仅主任务";
+    hintEl.textContent = `${schedule.timezone || "Asia/Shanghai"} · ${modeDesc}`;
   }
   const winInput = $("cfgCronWindow");
   if (winInput) {
     winInput.placeholder = schedule.cronSecretEnabled
-      ? "已启用 CRON_SECRET（此窗口不生效）"
+      ? "已启用 CRON_SECRET，此项不生效"
       : "06:45-08:30";
   }
 }
@@ -386,7 +391,7 @@ function renderNotifiersEditor(notifyCfg = {}, fullConfig = {}) {
       let control;
       if (f.isBoolean) {
         control = el("select", {}, [
-          el("option", { value: "true", textContent: "true (SSL 加密)" }),
+          el("option", { value: "true", textContent: "true (SSL)" }),
           el("option", { value: "false", textContent: "false (STARTTLS / 明文)" }),
         ]);
         const boolStr =
@@ -402,7 +407,7 @@ function renderNotifiersEditor(notifyCfg = {}, fullConfig = {}) {
             : typeof currentVal === "string"
             ? currentVal
             : JSON.stringify(currentVal, null, 2);
-        control = el("textarea", { rows: "3", placeholder: "JSON 格式" });
+        control = el("textarea", { rows: "3", placeholder: f.placeholder || "JSON 格式" });
         control.value = textVal;
         control.dataset.channel = spec.key;
         control.dataset.field = f.name;
@@ -428,9 +433,15 @@ function renderNotifiersEditor(notifyCfg = {}, fullConfig = {}) {
       );
     }
 
+    const bodyChildren = [];
+    if (spec.note) {
+      bodyChildren.push(el("p", { className: "notifier-note", textContent: spec.note }));
+    }
+    bodyChildren.push(bodyGrid);
+
     const details = el("details", { className: "notifier-item", ...(enabled ? { open: "" } : {}) }, [
       el("summary", {}, [el("span", { textContent: spec.label }), statusBadge]),
-      el("div", { className: "notifier-body" }, bodyGrid),
+      el("div", { className: "notifier-body" }, bodyChildren),
     ]);
     container.appendChild(details);
   }
@@ -711,7 +722,7 @@ $("addUserBtn").addEventListener("click", () => {
 $("reloadConfigBtn").addEventListener("click", async () => {
   try {
     await loadAllData();
-    showToast("已从 Blob 刷新最新配置");
+    showToast("已刷新配置");
   } catch (err) {
     showToast(err.message, true);
   }
@@ -734,7 +745,7 @@ $("saveConfigBtn").addEventListener("click", async () => {
     $("yamlTextarea").value = res.yaml;
     renderOverview();
     renderConfigForm();
-    showToast("配置已加密保存至 Blob");
+    showToast("配置已保存");
   } catch (err) {
     showToast(err.message, true);
   } finally {
@@ -746,7 +757,7 @@ $("importYamlFile").addEventListener("change", async (e) => {
   const file = e.target.files?.[0];
   if (!file) return;
   $("yamlTextarea").value = await file.text();
-  showToast("已载入文件到编辑器，请点击「加密保存到 Blob」生效");
+  showToast("已载入文件到编辑器，请点击「保存配置」生效");
   e.target.value = "";
 });
 

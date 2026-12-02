@@ -10,10 +10,18 @@
   <div id="app" class="container">
     <header class="topbar">
       <div class="brand">
-        <span class="brand-icon">📅</span>
+        <span class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="18" height="18" rx="2"></rect>
+            <line x1="16" y1="2" x2="16" y2="6"></line>
+            <line x1="8" y1="2" x2="8" y2="6"></line>
+            <line x1="3" y1="10" x2="21" y2="10"></line>
+            <path d="m9 16 2 2 4-4"></path>
+          </svg>
+        </span>
         <div>
           <h1>森空岛签到姬</h1>
-          <p class="subtitle">EdgeOne Makers · Node Functions + 加密 Blob 存储</p>
+          <p class="subtitle">森空岛每日自动签到控制台</p>
         </div>
       </div>
       <div class="topbar-actions">
@@ -26,22 +34,34 @@
 
     <!-- 未配置 ADMIN_PASSWORD 提示页 -->
     <section id="setupView" class="card narrow hidden">
-      <h2>⚙️ 尚未完成环境变量初始化</h2>
+      <h2 class="title-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+        </svg>
+        尚未完成环境变量初始化
+      </h2>
       <p class="muted">
-        为了保护你的森空岛 Token 与推送密钥（非中国大陆网络可直接访问默认域名，不能依赖临时预览链接），请先在腾讯云 EdgeOne 控制台设置管理员密码后重新部署：
+        请先在腾讯云 EdgeOne 控制台设置管理员密码后重新部署（未配置密码前，所有管理与配置接口默认拦截访问）：
       </p>
       <ol class="guide-list">
         <li>进入 <strong>EdgeOne Makers 控制台 → 项目设置 → 环境管理</strong></li>
-        <li>添加环境变量 <code>ADMIN_PASSWORD</code>（必填，用于 WebUI 登录与加密 Blob 配置）</li>
-        <li>可选添加 <code>CRON_SECRET</code>（自动注入定时请求校验）、<code>CRON_PRIMARY</code> / <code>CRON_RETRY</code>（自定义定时时间，推荐无空格 <code>HH:MM</code> 格式如 <code>07:00</code> / <code>07:30</code>，或下划线 5 段 Cron 如 <code>0_7_*_*_*</code>）及 <code>CONFIG_ENCRYPT_KEY</code></li>
-        <li>触发一次 <strong>重新部署</strong> 后刷新本页</li>
+        <li>添加必填环境变量 <code>ADMIN_PASSWORD</code>（用于控制台登录与加密存储配置）</li>
+        <li>按需添加可选环境变量：<code>CRON_SECRET</code>、<code>CRON_PRIMARY</code> / <code>CRON_RETRY</code>（推荐无空格 <code>HH:MM</code> 格式如 <code>07:00</code> / <code>07:30</code>）及 <code>CONFIG_ENCRYPT_KEY</code></li>
+        <li>触发一次<strong>重新部署</strong>后刷新本页</li>
       </ol>
-      <button id="recheckAuthBtn" class="btn btn-primary" type="button">我已配置并重部署，重新检测</button>
+      <button id="recheckAuthBtn" class="btn btn-primary" type="button">重新检测</button>
     </section>
 
     <!-- 登录页 -->
     <section id="loginView" class="card narrow hidden">
-      <h2>🔐 管理员登录</h2>
+      <h2 class="title-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="11" width="18" height="11" rx="2"></rect>
+          <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+        </svg>
+        管理员登录
+      </h2>
       <p class="muted">请输入环境变量 <code>ADMIN_PASSWORD</code> 中配置的管理员密码。</p>
       <form id="loginForm" class="stack">
         <label class="field">
@@ -66,7 +86,7 @@
           <div class="card stat-card">
             <div class="stat-label">函数执行地域</div>
             <div id="statRegion" class="stat-value">-</div>
-            <div class="stat-hint">中国大陆可用区默认 ap-guangzhou（广州）</div>
+            <div class="stat-hint">中国大陆可用区默认广州节点</div>
           </div>
           <div class="card stat-card">
             <div class="stat-label">今日签到进度</div>
@@ -108,11 +128,11 @@
           <div class="card-header">
             <div class="subtabs">
               <button class="subtab active" data-subtab="form" type="button">可视化表单</button>
-              <button class="subtab" data-subtab="yaml" type="button">YAML 源码（兼容原版）</button>
+              <button class="subtab" data-subtab="yaml" type="button">YAML 源码</button>
             </div>
             <div class="btn-group">
               <button id="reloadConfigBtn" class="btn btn-ghost" type="button">刷新读取</button>
-              <button id="saveConfigBtn" class="btn btn-primary" type="button">加密保存到 Blob</button>
+              <button id="saveConfigBtn" class="btn btn-primary" type="button">保存配置</button>
             </div>
           </div>
 
@@ -121,19 +141,20 @@
           <!-- 子视图 A: 可视化表单 -->
           <div id="subtab-form" class="subtab-panel active">
             <div class="section-block">
-              <h3>基础与防风控设置（适配 120s 函数上限）</h3>
+              <h3>基础与防风控设置</h3>
+              <p class="section-desc">适配云函数单次 120 秒运行上限；若已配置 CRON_SECRET，无密钥允许窗口不生效。</p>
               <div class="form-grid">
                 <label class="field">
-                  <span>随机延时上限 (0–45 秒)</span>
-                  <input id="cfgSleepRange" type="number" min="0" max="45" />
+                  <span>随机延时上限 (秒)</span>
+                  <input id="cfgSleepRange" type="number" min="0" max="45" placeholder="0-45" />
                 </label>
                 <label class="field">
-                  <span>设备指纹重试次数 (1–3)</span>
-                  <input id="cfgDidCount" type="number" min="1" max="3" />
+                  <span>设备指纹重试次数</span>
+                  <input id="cfgDidCount" type="number" min="1" max="3" placeholder="1-3" />
                 </label>
                 <label class="field">
-                  <span>指纹重试间隔 (5–15 秒)</span>
-                  <input id="cfgDidInterval" type="number" min="5" max="15" />
+                  <span>指纹重试间隔 (秒)</span>
+                  <input id="cfgDidInterval" type="number" min="5" max="15" placeholder="5-15" />
                 </label>
                 <label class="field">
                   <span>日志等级</span>
@@ -143,7 +164,7 @@
                   </select>
                 </label>
                 <label class="field">
-                  <span title="无密钥 Cron 允许窗口 (北京时间)">无密钥 Cron 窗口 (北京时间)</span>
+                  <span title="无密钥模式下允许触发的北京时间段">无密钥 Cron 窗口</span>
                   <input id="cfgCronWindow" type="text" placeholder="06:45-08:30" />
                 </label>
               </div>
@@ -165,14 +186,15 @@
             </div>
 
             <div class="section-block">
-              <h3>消息推送渠道（全量 11 种渠道）</h3>
-              <p class="muted">填写对应渠道参数即自动启用；留空则不启用。保存时自动保留已有配置文件中的其他字段。</p>
+              <h3>消息推送渠道</h3>
+              <p class="section-desc">填写对应渠道参数即自动启用，留空则不启用；保存时自动保留其他已有配置字段。</p>
               <div id="notifiersEditor" class="notifiers-editor"></div>
             </div>
           </div>
 
           <!-- 子视图 B: YAML 源码 -->
           <div id="subtab-yaml" class="subtab-panel hidden">
+            <p class="section-desc">兼容原版 config.yaml 格式，支持直接粘贴、导入或导出备份。</p>
             <div class="yaml-toolbar">
               <label class="btn btn-secondary file-btn">
                 导入本地 config.yaml
@@ -189,7 +211,10 @@
       <section id="tab-logs" class="tab-panel hidden">
         <div class="card">
           <div class="card-header">
-            <h2>签到执行历史（最近 50 次）</h2>
+            <div>
+              <h2>执行历史</h2>
+              <p class="section-desc">保留最近 50 条执行记录</p>
+            </div>
             <div class="btn-group">
               <button id="refreshLogsBtn" class="btn btn-ghost" type="button">刷新</button>
               <button id="clearLogsBtn" class="btn btn-danger-ghost" type="button">清空历史</button>

@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@edgeone/pages-blob": "^0.0.19",
-    "js-yaml": "^4.1.0"
+    "js-yaml": "^4.1.0",
+    "nodemailer": "^10.6.2"
   }
 }

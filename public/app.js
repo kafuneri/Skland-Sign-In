@@ -10,16 +10,49 @@ const state = {
 
 const NOTIFIER_SPECS = [
   {
-    key: "bark",
-    label: "Bark (iOS)",
+    key: "qmsg",
+    label: "Qmsg 酱",
     fields: [
-      { name: "key", label: "设备 Key (多设备逗号分隔)", type: "password" },
-      { name: "base_url", label: "服务地址", placeholder: "https://api.day.app" },
-      { name: "group", label: "通知分组", placeholder: "Skland" },
-      { name: "sound", label: "铃声", placeholder: "可选" },
-      { name: "icon", label: "图标 URL", placeholder: "可选" },
-      { name: "url", label: "跳转 URL", placeholder: "可选" },
-      { name: "level", label: "通知级别 (active/timeSensitive/passive/critical)", placeholder: "可选" },
+      { name: "key", label: "Qmsg Key", type: "password" },
+      { name: "base_url", label: "接口地址 (Qmsg 3.0 需带 /v3)", placeholder: "https://qmsg.zendee.cn/v3" },
+    ],
+  },
+  {
+    key: "onebot",
+    label: "OneBot V11 (NapCat / go-cqhttp)",
+    fields: [
+      { name: "url", label: "HTTP 接口地址", placeholder: "http://127.0.0.1:3000" },
+      { name: "access_token", label: "Access Token (可选)", type: "password" },
+      { name: "private_ids", label: "私聊 QQ 号 (逗号分隔)", isArray: true },
+      { name: "group_ids", label: "群聊 QQ 号 (逗号分隔)", isArray: true },
+    ],
+  },
+  {
+    key: "email",
+    label: "电子邮件 (SMTP)",
+    fields: [
+      { name: "smtp_host", label: "SMTP 服务器 (如 smtp.qq.com)", placeholder: "smtp.qq.com" },
+      { name: "smtp_port", label: "端口 (SSL 465 / STARTTLS 587)", type: "number", placeholder: "465" },
+      { name: "use_ssl", label: "启用 SSL (465 选 true / 587 选 false)", isBoolean: true },
+      { name: "username", label: "邮箱账号" },
+      { name: "password", label: "邮箱密码或客户端授权码", type: "password" },
+      { name: "sender", label: "发件人地址 (可选，默认同账号)" },
+      { name: "receiver", label: "收件人邮箱地址" },
+    ],
+  },
+  {
+    key: "wecom",
+    label: "企业微信群机器人",
+    fields: [{ name: "webhook_url", label: "Webhook URL", type: "password" }],
+  },
+  {
+    key: "wechat_mp",
+    label: "微信服务号 (模板消息 · 需注意微信 IP 白名单限制)",
+    fields: [
+      { name: "app_id", label: "AppID" },
+      { name: "app_secret", label: "AppSecret", type: "password" },
+      { name: "template_id", label: "模板消息 ID" },
+      { name: "open_id", label: "接收人 OpenID" },
     ],
   },
   {
@@ -35,16 +68,16 @@ const NOTIFIER_SPECS = [
     ],
   },
   {
-    key: "wecom",
-    label: "企业微信群机器人",
-    fields: [{ name: "webhook_url", label: "Webhook URL", type: "password" }],
-  },
-  {
-    key: "dingtalk",
-    label: "钉钉群机器人",
+    key: "bark",
+    label: "Bark (iOS)",
     fields: [
-      { name: "webhook_url", label: "Webhook URL", type: "password" },
-      { name: "secret", label: "加签密钥 (SEC 开头，可选)", type: "password" },
+      { name: "key", label: "设备 Key (多设备逗号分隔)", type: "password" },
+      { name: "base_url", label: "服务地址", placeholder: "https://api.day.app" },
+      { name: "group", label: "通知分组", placeholder: "Skland" },
+      { name: "sound", label: "铃声", placeholder: "可选" },
+      { name: "icon", label: "图标 URL", placeholder: "可选" },
+      { name: "url", label: "跳转 URL", placeholder: "可选" },
+      { name: "level", label: "通知级别 (active/timeSensitive/passive/critical)", placeholder: "可选" },
     ],
   },
   {
@@ -57,13 +90,11 @@ const NOTIFIER_SPECS = [
     ],
   },
   {
-    key: "onebot",
-    label: "OneBot V11 (NapCat / go-cqhttp)",
+    key: "dingtalk",
+    label: "钉钉群机器人",
     fields: [
-      { name: "url", label: "HTTP 接口地址", placeholder: "http://127.0.0.1:3000" },
-      { name: "access_token", label: "Access Token (可选)", type: "password" },
-      { name: "private_ids", label: "私聊 QQ 号 (逗号分隔)", isArray: true },
-      { name: "group_ids", label: "群聊 QQ 号 (逗号分隔)", isArray: true },
+      { name: "webhook_url", label: "Webhook URL", type: "password" },
+      { name: "secret", label: "加签密钥 (SEC 开头，可选)", type: "password" },
     ],
   },
   {
@@ -283,8 +314,11 @@ function renderUsersEditor(users = []) {
   });
 }
 
-function isChannelConfigured(spec, cfg) {
+function isChannelConfigured(spec, cfg, fullConfig = {}) {
   if (!cfg) return false;
+  if (spec.key === "qmsg") return Boolean(cfg.key || fullConfig.qmsg_key);
+  if (spec.key === "email") return Boolean(cfg.smtp_host);
+  if (spec.key === "wechat_mp") return Boolean(cfg.app_id);
   if (spec.key === "bark") return Boolean(cfg.key || cfg.device_key || cfg.device_keys?.length);
   if (spec.key === "serverchan") return Boolean(cfg.send_key);
   if (spec.key === "serverchan3") return Boolean(cfg.send_key || cfg.send_keys?.length);
@@ -296,13 +330,13 @@ function isChannelConfigured(spec, cfg) {
   return false;
 }
 
-function renderNotifiersEditor(notifyCfg = {}) {
+function renderNotifiersEditor(notifyCfg = {}, fullConfig = {}) {
   const container = $("notifiersEditor");
   container.replaceChildren();
 
   for (const spec of NOTIFIER_SPECS) {
     const cfg = notifyCfg[spec.key] || {};
-    const enabled = isChannelConfigured(spec, cfg);
+    const enabled = isChannelConfigured(spec, cfg, fullConfig);
 
     const statusBadge = el("span", {
       className: enabled ? "badge badge-ok" : "badge badge-neutral",
@@ -313,6 +347,9 @@ function renderNotifiersEditor(notifyCfg = {}) {
 
     for (const f of spec.fields) {
       let currentVal = cfg[f.name];
+      if (spec.key === "qmsg" && f.name === "key" && !currentVal && fullConfig.qmsg_key) {
+        currentVal = fullConfig.qmsg_key;
+      }
       if (f.name === "key" && !currentVal && cfg.device_keys) {
         currentVal = Array.isArray(cfg.device_keys) ? cfg.device_keys.join(",") : cfg.device_keys;
       }
@@ -321,7 +358,18 @@ function renderNotifiersEditor(notifyCfg = {}) {
       }
 
       let control;
-      if (f.isJson || f.isJsonOrText) {
+      if (f.isBoolean) {
+        control = el("select", {}, [
+          el("option", { value: "true", textContent: "true (SSL 加密)" }),
+          el("option", { value: "false", textContent: "false (STARTTLS / 明文)" }),
+        ]);
+        const boolStr =
+          currentVal === false || String(currentVal).toLowerCase() === "false" ? "false" : "true";
+        control.value = boolStr;
+        control.dataset.channel = spec.key;
+        control.dataset.field = f.name;
+        control.dataset.kind = "boolean";
+      } else if (f.isJson || f.isJsonOrText) {
         const textVal =
           currentVal === undefined || currentVal === null
             ? ""
@@ -346,7 +394,7 @@ function renderNotifiersEditor(notifyCfg = {}) {
         });
         control.dataset.channel = spec.key;
         control.dataset.field = f.name;
-        control.dataset.kind = f.isArray ? "array" : "string";
+        control.dataset.kind = f.isArray ? "array" : f.type === "number" ? "number" : "string";
       }
 
       bodyGrid.appendChild(
@@ -372,20 +420,9 @@ function renderConfigForm() {
 
   if (!Array.isArray(cfg.users)) cfg.users = [];
   renderUsersEditor(cfg.users);
-  renderNotifiersEditor(cfg.notify || {});
+  renderNotifiersEditor(cfg.notify || {}, cfg);
 
-  const pendingFound = [];
-  if (cfg.notify?.email?.smtp_host) pendingFound.push("email");
-  if (cfg.notify?.qmsg?.key || cfg.qmsg_key) pendingFound.push("qmsg");
-  if (cfg.notify?.wechat_mp?.app_id) pendingFound.push("wechat_mp");
-
-  const banner = $("pendingChannelBanner");
-  if (pendingFound.length) {
-    banner.textContent = `检测到配置中存在 Phase 2 待补齐通知渠道 (${pendingFound.join(", ")})，表单保存时将完整保留其原始字段不丢失。`;
-    banner.classList.remove("hidden");
-  } else {
-    banner.classList.add("hidden");
-  }
+  $("pendingChannelBanner").classList.add("hidden");
 }
 
 function collectFormToConfig() {
@@ -406,7 +443,12 @@ function collectFormToConfig() {
     if (!cfg.notify[ch] || typeof cfg.notify[ch] !== "object") cfg.notify[ch] = {};
 
     const raw = input.value.trim();
-    if (kind === "array") {
+    if (kind === "boolean") {
+      cfg.notify[ch][field] = raw !== "false";
+    } else if (kind === "number") {
+      const parsedNum = Number.parseInt(raw || "465", 10);
+      cfg.notify[ch][field] = Number.isFinite(parsedNum) ? parsedNum : 465;
+    } else if (kind === "array") {
       cfg.notify[ch][field] = raw
         ? raw.split(",").map((s) => s.trim()).filter(Boolean)
         : [];
@@ -434,6 +476,9 @@ function collectFormToConfig() {
       }
     } else {
       cfg.notify[ch][field] = raw;
+      if (ch === "qmsg" && field === "key" && "qmsg_key" in cfg) {
+        delete cfg.qmsg_key;
+      }
       if (ch === "bark" && field === "key" && raw.includes(",")) {
         cfg.notify[ch].device_keys = raw.split(",").map((s) => s.trim()).filter(Boolean);
         delete cfg.notify[ch].key;
@@ -464,10 +509,24 @@ function renderHistory() {
   for (const item of list) {
     const modeMap = { primary: "定时主任务", retry: "自动补签", manual: "手动触发" };
     const modeLabel = modeMap[item.mode] || item.mode;
-    const ok = item.completedAll;
+    const isManual = item.mode === "manual";
+    const runOk =
+      typeof item.runSuccess === "boolean"
+        ? item.runSuccess
+        : Array.isArray(item.accounts) && item.accounts.length > 0
+        ? item.accounts.every((a) => a.success === true)
+        : Boolean(item.completedAll);
+    const ok = isManual ? runOk : Boolean(item.completedAll);
+    const statusLabel = isManual
+      ? ok
+        ? "本次成功"
+        : "本次失败"
+      : ok
+      ? "全部成功"
+      : "部分未成功";
     const statusBadge = el("span", {
-      className: ok ? "badge badge-ok" : "badge badge-warn",
-      textContent: ok ? "全部成功" : "部分未成功",
+      className: ok ? "badge badge-ok" : isManual ? "badge badge-err" : "badge badge-warn",
+      textContent: statusLabel,
     });
 
     const notifyChips = el("div", { className: "notify-chips" });

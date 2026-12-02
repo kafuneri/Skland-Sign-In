@@ -29,6 +29,41 @@ users: []
 
 # ======================== 消息推送配置 (Notify) ========================
 notify:
+  qmsg:
+    key: ""
+    # Qmsg 3.0 请保留 /v3，旧版可改为 https://qmsg.zendee.cn
+    base_url: "https://qmsg.zendee.cn/v3"
+
+  onebot:
+    url: ""
+    access_token: ""
+    private_ids: []
+    group_ids: []
+
+  email:
+    smtp_host: ""
+    smtp_port: 465
+    use_ssl: true
+    username: ""
+    password: ""
+    sender: ""
+    receiver: ""
+
+  wecom:
+    webhook_url: ""
+
+  wechat_mp:
+    app_id: ""
+    app_secret: ""
+    template_id: ""
+    open_id: ""
+
+  serverchan:
+    send_key: ""
+
+  serverchan3:
+    send_key: ""
+
   bark:
     key: ""
     base_url: "https://api.day.app"
@@ -38,29 +73,14 @@ notify:
     url: ""
     level: ""
 
-  serverchan:
-    send_key: ""
-
-  serverchan3:
-    send_key: ""
-
-  wecom:
-    webhook_url: ""
-
-  dingtalk:
-    webhook_url: ""
-    secret: ""
-
   telegram:
     bot_token: ""
     chat_id: ""
     base_url: "https://api.telegram.org"
 
-  onebot:
-    url: ""
-    access_token: ""
-    private_ids: []
-    group_ids: []
+  dingtalk:
+    webhook_url: ""
+    secret: ""
 
   custom_webhook:
     url: ""

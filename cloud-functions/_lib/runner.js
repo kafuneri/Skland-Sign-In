@@ -346,6 +346,8 @@ export async function executeSignIn({
     const completedAll = allIndexedUsers.every(
       (item) => dailyState.accounts?.[item.accountId]?.success === true
     );
+    const runSuccess =
+      accountSummaries.length > 0 && accountSummaries.every((item) => item.success === true);
     dailyState.running = false;
     dailyState.completedAll = completedAll;
     dailyState.lastMode = mode;
@@ -362,6 +364,7 @@ export async function executeSignIn({
       sleptSecs,
       elapsedMs,
       completedAll,
+      runSuccess,
       accounts: accountSummaries,
       notifyResults,
       message: finalMessage,

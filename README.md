@@ -11,7 +11,8 @@
 * **120 秒安全超时预算 + 定时自动补签**：[edgeone.json](./edgeone.json) 配置 `cloudFunctions.maxDuration: 120` 及两条每日定时任务：
   * `07:00`（`Asia/Shanghai`）主任务签到（支持 0–45 秒随机延时）
   * `07:30`（`Asia/Shanghai`）自动补签（若主任务已全员成功则幂等跳过，仅补签失败账号）
-* **通知渠道（Phase 1）**：支持 Bark、Server 酱 Turbo、Server 酱³、企业微信、钉钉（含 SEC 加签）、Telegram Bot、OneBot V11、自定义 Webhook 共 8 种纯 HTTP 渠道；`email`、`qmsg`、`wechat_mp` 待部署验证后补齐。
+* **全量 11 种通知渠道**：完整支持 Qmsg 酱（兼容 3.0）、OneBot V11、电子邮件（SMTP）、企业微信、微信服务号、Server 酱 Turbo、Server 酱³、Bark、Telegram Bot、钉钉（含 SEC 加签）、自定义 Webhook。
+  * 注：`email` 建议使用 `465`（SSL）或 `587`（STARTTLS）端口；`wechat_mp` 受微信公众平台 IP 白名单限制，EdgeOne 免费版无固定出口 IP，使用前需确认公众号接口白名单策略。
 
 ---
 
@@ -41,7 +42,7 @@ npm install
 # 1. 运行 Python 原版 vs Node 移植版逐字节加密对齐验证
 npm run test:crypto
 
-# 2. 运行全链路 API / 加密 Blob / 定时幂等 / 8 种推送集成测试
+# 2. 运行全链路 API / 加密 Blob / 定时幂等 / 11 种推送集成测试
 npm test
 
 # 3. 验证 EdgeOne 路由生成（需先全局安装 edgeone CLI）

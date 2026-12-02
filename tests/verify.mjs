@@ -1,15 +1,17 @@
 /**
  * End-to-end integration test covering:
  * - Auth enforcement (503 unconfigured, 401 wrong password, HttpOnly cookie, Cache-Control: no-store)
- * - Encrypted Blob config storage + Phase 2 field preservation
+ * - Encrypted Blob config storage + full 11-channel round-trip
+ * - Manual single-account sign-in runSuccess vs completedAll distinction
  * - Full Skland sign-in flow (Arknights + Endfield multi-role + already-signed + failure)
- * - 8 HTTP notification channels via local mock HTTP server
+ * - All 11 notification channels (incl. Qmsg, WeChatMP, and real local TCP SMTP for Email)
  * - Cron verification (CRON_SECRET, window check, idempotency, retry-only failed accounts)
  */
 
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import http from "node:http";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 
@@ -33,12 +35,71 @@ function makeCtx(url, init = {}, env = {}) {
   return { request: req, env, params: {}, server: SERVER_CTX };
 }
 
-// Start local HTTP mock server for Skland + 8 HTTP notifiers
+// Start local HTTP & SMTP mock servers for Skland + all 11 notifiers
 const captured = {
   sklandCalls: [],
   notifiers: {},
+  emails: [],
 };
 let failAccount2 = true;
+
+const smtpServer = net.createServer((socket) => {
+  let buffer = "";
+  let inData = false;
+  let dataLines = [];
+  let authStep = 0;
+
+  socket.write("220 localhost ESMTP Mock\r\n");
+  socket.on("data", (chunk) => {
+    buffer += chunk.toString("utf8");
+    let idx;
+    while ((idx = buffer.indexOf("\r\n")) !== -1) {
+      const line = buffer.slice(0, idx);
+      buffer = buffer.slice(idx + 2);
+
+      if (inData) {
+        if (line === ".") {
+          inData = false;
+          captured.emails.push(dataLines.join("\r\n"));
+          dataLines = [];
+          socket.write("250 OK\r\n");
+        } else {
+          dataLines.push(line);
+        }
+        continue;
+      }
+
+      const upper = line.toUpperCase();
+      if (authStep === 1) {
+        authStep = 2;
+        socket.write("334 UGFzc3dvcmQ6\r\n");
+      } else if (authStep === 2) {
+        authStep = 0;
+        socket.write("235 Authentication successful\r\n");
+      } else if (upper.startsWith("EHLO") || upper.startsWith("HELO")) {
+        socket.write("250-localhost\r\n250 AUTH PLAIN LOGIN\r\n");
+      } else if (upper.startsWith("AUTH PLAIN")) {
+        socket.write("235 Authentication successful\r\n");
+      } else if (upper.startsWith("AUTH LOGIN")) {
+        authStep = 1;
+        socket.write("334 VXNlcm5hbWU6\r\n");
+      } else if (upper.startsWith("MAIL FROM:") || upper.startsWith("RCPT TO:")) {
+        socket.write("250 OK\r\n");
+      } else if (upper === "DATA") {
+        inData = true;
+        socket.write("354 End data with <CR><LF>.<CR><LF>\r\n");
+      } else if (upper === "QUIT") {
+        socket.write("221 Bye\r\n");
+        socket.end();
+      } else {
+        socket.write("250 OK\r\n");
+      }
+    }
+  });
+});
+
+await new Promise((resolve) => smtpServer.listen(0, "127.0.0.1", resolve));
+const smtpPort = smtpServer.address().port;
 
 const mockServer = http.createServer(async (req, res) => {
   const chunks = [];
@@ -173,7 +234,7 @@ const mockServer = http.createServer(async (req, res) => {
     }
   }
 
-  // 8 HTTP Notifiers mock endpoints
+  // HTTP Notifiers mock endpoints (10 HTTP channels)
   if (u.pathname.startsWith("/notify/")) {
     const channel = u.pathname.split("/")[2];
     captured.notifiers[channel] = captured.notifiers[channel] || [];
@@ -183,7 +244,15 @@ const mockServer = http.createServer(async (req, res) => {
       headers: req.headers,
       body: rawBody,
     });
-    if (channel === "bark" || channel === "serverchan" || channel === "serverchan3") {
+    if (channel === "qmsg") {
+      res.end(JSON.stringify({ success: true, reason: "ok" }));
+    } else if (channel === "wechat_mp") {
+      if (u.pathname.endsWith("/cgi-bin/token")) {
+        res.end(JSON.stringify({ access_token: "mock-wx-token", expires_in: 7200 }));
+      } else {
+        res.end(JSON.stringify({ errcode: 0, errmsg: "ok" }));
+      }
+    } else if (channel === "bark" || channel === "serverchan" || channel === "serverchan3") {
       res.end(JSON.stringify({ code: 0, message: "ok" }));
     } else if (channel === "wecom" || channel === "dingtalk") {
       res.end(JSON.stringify({ errcode: 0, errmsg: "ok" }));
@@ -220,6 +289,8 @@ globalThis.fetch = async (url, init = {}) => {
     rewritePath = "/notify/serverchan" + parsed.pathname;
   } else if (parsed.hostname.endsWith(".push.ft07.com")) {
     rewritePath = "/notify/serverchan3" + parsed.pathname;
+  } else if (parsed.hostname === "api.weixin.qq.com") {
+    rewritePath = "/notify/wechat_mp" + parsed.pathname + parsed.search;
   }
 
   if (rewritePath) {
@@ -239,7 +310,7 @@ try {
   const cfg503 = await configRoute.onRequestGet(makeCtx("https://example.edgeone.cool/api/config"));
   assert.equal(cfg503.status, 503);
   assert.equal(cfg503.headers.get("cache-control"), "no-store");
-  console.log("PASS [1/6] Unconfigured ADMIN_PASSWORD blocked with 503 + no-store");
+  console.log("PASS [1/7] Unconfigured ADMIN_PASSWORD blocked with 503 + no-store");
 
   // 2. Wrong password -> 401; Right password -> 200 + HttpOnly Cookie
   const env = {
@@ -267,9 +338,9 @@ try {
   const setCookie = goodLogin.headers.get("set-cookie");
   assert.ok(setCookie.includes("skland_session=") && setCookie.includes("HttpOnly") && setCookie.includes("Secure"));
   const cookiePair = setCookie.split(";")[0];
-  console.log("PASS [2/6] Login gate (401 on bad pw, 200 + HttpOnly/Secure cookie on good pw)");
+  console.log("PASS [2/7] Login gate (401 on bad pw, 200 + HttpOnly/Secure cookie on good pw)");
 
-  // 3. Save YAML with all 8 HTTP notifiers + Phase 2 channels, verify encryption on disk & lossless form merge
+  // 3. Save YAML with all 11 notifiers, verify encryption on disk & lossless form round-trip
   const testYaml = `
 log_level: "info"
 RANDOM_SLEEP_SECS_RANGE: 0
@@ -277,6 +348,7 @@ DID_RETRY_COUNT: 2
 DID_RETRY_INTERVAL_SECS: 5
 edgeone:
   cron_window: "06:45-08:30"
+  custom_extra: "keep-me"
 users:
   - nickname: "大号"
     token: "token-acc1"
@@ -286,12 +358,20 @@ users:
     game_type: 2
 notify:
   email:
-    smtp_host: "smtp.qq.com"
-    username: "user@qq.com"
+    smtp_host: "127.0.0.1"
+    smtp_port: ${smtpPort}
+    use_ssl: false
+    username: "user@example.com"
+    password: "email-password"
+    receiver: "dest@example.com"
   qmsg:
-    key: "legacy-qmsg-key"
+    key: "test-qmsg-key"
+    base_url: "${mockBase}/notify/qmsg/v3"
   wechat_mp:
     app_id: "wx123456"
+    app_secret: "wxsecret"
+    template_id: "tpl123"
+    open_id: "openid123"
   bark:
     key: "bark-key-1"
     base_url: "${mockBase}/notify/bark"
@@ -341,7 +421,7 @@ notify:
   const rawBlobFile = await fs.readFile(path.join(tempBlobDir, "config/config.enc"), "utf8");
   assert.ok(!rawBlobFile.includes("token-acc1") && !rawBlobFile.includes("SECdingtalk"), "Blob must be encrypted");
 
-  // Simulate WebUI form save without Phase 2 fields -> must preserve email/qmsg/wechat_mp
+  // Simulate WebUI form save -> must preserve all 11 channels and unknown fields
   const curCfg = (
     await (
       await configRoute.onRequestGet(
@@ -350,27 +430,47 @@ notify:
     ).json()
   ).config;
 
-  const formSaveObj = structuredClone(curCfg);
-  delete formSaveObj.notify.email;
-  delete formSaveObj.notify.qmsg;
-  delete formSaveObj.notify.wechat_mp;
-
   const putFormResp = await configRoute.onRequestPut(
     makeCtx(
       "https://example.edgeone.cool/api/config",
       {
         method: "PUT",
         headers: { cookie: cookiePair },
-        body: JSON.stringify({ config: formSaveObj }),
+        body: JSON.stringify({ config: curCfg }),
       },
       env
     )
   );
   const afterForm = await putFormResp.json();
-  assert.equal(afterForm.config.notify.email.smtp_host, "smtp.qq.com");
-  assert.equal(afterForm.config.notify.qmsg.key, "legacy-qmsg-key");
+  assert.equal(afterForm.config.notify.email.smtp_host, "127.0.0.1");
+  assert.equal(afterForm.config.notify.qmsg.key, "test-qmsg-key");
   assert.equal(afterForm.config.notify.wechat_mp.app_id, "wx123456");
-  console.log("PASS [3/6] Blob AES-256-GCM encryption + Phase 2 field preservation verified");
+  assert.equal(afterForm.config.edgeone.custom_extra, "keep-me");
+  console.log("PASS [3/7] Blob AES-256-GCM encryption + all 11 channels round-trip verified");
+
+  // 3.5 Manual single-account sign-in: runSuccess must be true even though account 2 has not signed yet
+  const manualSingleResp = await signInRoute.onRequestPost(
+    makeCtx(
+      "https://example.edgeone.cool/api/sign-in",
+      {
+        method: "POST",
+        headers: { cookie: cookiePair },
+        body: JSON.stringify({ action: "sign-in", nicknames: ["大号"], notify: false }),
+      },
+      env
+    )
+  );
+  assert.equal(manualSingleResp.status, 200);
+  const manualSingleData = await manualSingleResp.json();
+  assert.equal(manualSingleData.mode, "manual");
+  assert.equal(manualSingleData.runSuccess, true, "Single-account manual run must mark runSuccess=true");
+  assert.equal(manualSingleData.completedAll, false, "Account 2 not yet signed so completedAll=false");
+
+  // Reset state & history before testing automated cron primary + retry flow
+  await logsRoute.onRequestDelete(
+    makeCtx("https://example.edgeone.cool/api/logs?scope=all", { method: "DELETE", headers: { cookie: cookiePair } }, env)
+  );
+  console.log("PASS [4/7] Manual single-account runSuccess=true while completedAll=false verified");
 
   // 4. Trigger Cron primary run (acc1 succeeds incl. Arknights + Endfield + already-signed; acc2 fails)
   const badCron = await cronRoute.onRequestPost(
@@ -395,19 +495,24 @@ notify:
   assert.equal(primaryData.skipped, false);
   assert.equal(primaryData.region, "ap-guangzhou");
   assert.equal(primaryData.completedAll, false);
+  assert.equal(primaryData.runSuccess, false);
   assert.ok(primaryData.message.includes("龙门币x500"));
   assert.ok(primaryData.message.includes("折金票x1000"));
   assert.ok(primaryData.message.includes("终末地: 已签"));
   assert.ok(primaryData.message.includes("模拟偶发风控"));
 
-  // Verify all 8 HTTP notifiers received calls + 3 Phase 2 marked skipped
-  for (const ch of ["bark", "serverchan", "serverchan3", "wecom", "dingtalk", "telegram", "onebot", "custom"]) {
+  // Verify ALL 11 notifiers succeeded with zero skipped
+  assert.equal(primaryData.notifyResults.length, 11, "All 11 notifiers must be executed");
+  assert.equal(primaryData.notifyResults.filter((r) => r.ok).length, 11, "All 11 notifiers must succeed");
+  assert.equal(primaryData.notifyResults.filter((r) => r.skipped).length, 0);
+  for (const ch of ["qmsg", "wechat_mp", "bark", "serverchan", "serverchan3", "wecom", "dingtalk", "telegram", "onebot", "custom"]) {
     assert.ok(captured.notifiers[ch]?.length >= 1, `Notifier ${ch} was not invoked`);
   }
+  assert.equal(captured.emails.length, 1, "EmailNotifier must send 1 SMTP email");
+  assert.ok(captured.emails[0].includes("Skland") || captured.emails[0].includes("Content-Type"), "SMTP payload captured");
   assert.equal(captured.notifiers.onebot.length, 2, "OneBot should send 1 private + 1 group");
   assert.ok(captured.notifiers.dingtalk[0].path.includes("sign="), "DingTalk must include sign query param");
-  assert.equal(primaryData.notifyResults.filter((r) => r.skipped).length, 3);
-  console.log("PASS [4/6] Full sign-in flow + all 8 HTTP notifiers verified");
+  console.log("PASS [5/7] Full sign-in flow + all 11 notifiers (incl. Qmsg, WeChatMP, SMTP Email) verified");
 
   // 5. Trigger Cron retry run (acc2 succeeds now; acc1 must NOT be re-signed)
   captured.sklandCalls.length = 0;
@@ -424,6 +529,7 @@ notify:
   assert.equal(retryData.ok, true);
   assert.equal(retryData.skipped, false);
   assert.equal(retryData.completedAll, true);
+  assert.equal(retryData.runSuccess, true);
   assert.ok(
     !captured.sklandCalls.includes("grant:token-acc1") &&
       captured.sklandCalls.includes("grant:token-acc2"),
@@ -441,7 +547,7 @@ notify:
   const dupData = await dupResp.json();
   assert.equal(dupData.skipped, true);
   assert.equal(dupData.reason, "already_completed");
-  console.log("PASS [5/6] Retry-only failed account & same-day idempotency verified");
+  console.log("PASS [6/7] Retry-only failed account & same-day idempotency verified");
 
   // 6. Verify logs route + window check when CRON_SECRET unset
   const logsResp = await logsRoute.onRequestGet(
@@ -469,9 +575,10 @@ notify:
   );
   assert.equal(outWin.ok, false);
   assert.equal(outWin.status, 403);
-  console.log("PASS [6/6] Logs API, no-store headers, and Cron time-window guard verified");
+  console.log("PASS [7/7] Logs API, no-store headers, and Cron time-window guard verified");
 } finally {
   globalThis.fetch = origFetch;
   mockServer.close();
+  smtpServer.close();
   await fs.rm(tempBlobDir, { recursive: true, force: true });
 }

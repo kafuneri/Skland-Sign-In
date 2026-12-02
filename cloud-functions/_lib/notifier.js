@@ -1,26 +1,29 @@
 /**
- * Notification manager ported from Skland-Sign-In/notifier.py.
- * Phase 1 implements 8 pure-HTTP notifiers (Bark, ServerChan, ServerChan3, WeCom,
- * DingTalk, Telegram, OneBot V11, CustomWebhook) and records Phase 2 placeholders
- * cleanly without dropping their config fields.
+ * Notification manager ported 1:1 from Skland-Sign-In/notifier.py.
+ * Supports all 11 channels: Qmsg, OneBot V11, Email (SMTP), WeCom, WeChatMP,
+ * ServerChan, ServerChan3, Bark, Telegram, DingTalk, and CustomWebhook.
  */
 
 import crypto from "node:crypto";
+import nodemailer from "nodemailer";
 
 const DEFAULT_HTTP_TIMEOUT_MS = 10000;
 
 export const SUPPORTED_NOTIFIERS = [
-  "bark",
+  "qmsg",
+  "onebot",
+  "email",
+  "wecom",
+  "wechat_mp",
   "serverchan",
   "serverchan3",
-  "wecom",
-  "dingtalk",
+  "bark",
   "telegram",
-  "onebot",
+  "dingtalk",
   "custom_webhook",
 ];
 
-export const PENDING_NOTIFIERS = ["email", "qmsg", "wechat_mp"];
+export const PENDING_NOTIFIERS = [];
 
 async function fetchJson(fetchImpl, url, init = {}) {
   const resp = await fetchImpl(url, {
@@ -436,20 +439,206 @@ class CustomWebhookNotifier {
   }
 }
 
+class QmsgNotifier {
+  constructor(cfg, fetchImpl) {
+    this.name = "Qmsg";
+    this.fetchImpl = fetchImpl;
+    this.key = String(cfg.key || "").trim();
+    this.baseUrl = String(cfg.base_url || "https://qmsg.zendee.cn")
+      .trim()
+      .replace(/\/+$/, "");
+  }
+
+  async send(message) {
+    if (!this.key) {
+      return { name: this.name, ok: false, detail: "未配置 key" };
+    }
+    const url = `${this.baseUrl}/send/${encodeURIComponent(this.key)}`;
+    const form = new URLSearchParams({ msg: message });
+    const { status, json, text } = await fetchJson(this.fetchImpl, url, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: form.toString(),
+    });
+    const ok = Boolean(json?.success);
+    return {
+      name: this.name,
+      ok,
+      detail: ok ? "推送成功" : json?.reason || text || `HTTP ${status}`,
+    };
+  }
+}
+
+function escapeHtml(str) {
+  return String(str)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+class EmailNotifier {
+  constructor(cfg) {
+    this.name = "Email";
+    this.smtpHost = String(cfg.smtp_host || "").trim();
+    const parsedPort = Number.parseInt(String(cfg.smtp_port ?? 465), 10);
+    this.smtpPort = Number.isFinite(parsedPort) ? parsedPort : 465;
+    this.useSsl =
+      typeof cfg.use_ssl === "string"
+        ? cfg.use_ssl.trim().toLowerCase() !== "false"
+        : cfg.use_ssl !== false;
+    this.username = String(cfg.username || "").trim();
+    this.password = cfg.password === undefined || cfg.password === null ? "" : String(cfg.password);
+    this.sender = String(cfg.sender || "").trim() || this.username;
+    this.receiver = String(cfg.receiver || "").trim();
+  }
+
+  async send(message) {
+    if (!this.smtpHost || !this.username || !this.password || !this.receiver) {
+      return {
+        name: this.name,
+        ok: false,
+        detail: "邮件配置不完整（需填写 smtp_host / username / password / receiver）",
+      };
+    }
+
+    const transporter = nodemailer.createTransport({
+      host: this.smtpHost,
+      port: this.smtpPort,
+      secure: this.useSsl,
+      auth: {
+        user: this.username,
+        pass: this.password,
+      },
+      connectionTimeout: 10000,
+      greetingTimeout: 10000,
+      socketTimeout: 15000,
+    });
+
+    try {
+      const htmlBody = escapeHtml(message).replaceAll("\n", "<br>");
+      await transporter.sendMail({
+        from: this.sender,
+        to: this.receiver,
+        subject: "森空岛签到通知",
+        text: message,
+        html: htmlBody,
+      });
+      return { name: this.name, ok: true, detail: "推送成功" };
+    } catch (err) {
+      return { name: this.name, ok: false, detail: err.message || String(err) };
+    } finally {
+      transporter.close();
+    }
+  }
+}
+
+class WeChatMPNotifier {
+  constructor(cfg, fetchImpl) {
+    this.name = "WeChatMP";
+    this.fetchImpl = fetchImpl;
+    this.appId = String(cfg.app_id || "").trim();
+    this.appSecret = String(cfg.app_secret || "").trim();
+    this.templateId = String(cfg.template_id || "").trim();
+    this.openId = String(cfg.open_id || "").trim();
+    this.apiBase = String(cfg.api_base || "https://api.weixin.qq.com")
+      .trim()
+      .replace(/\/+$/, "");
+  }
+
+  async send(message) {
+    if (!this.appId || !this.appSecret || !this.templateId || !this.openId) {
+      return {
+        name: this.name,
+        ok: false,
+        detail: "微信服务号配置不完整（需填写 app_id / app_secret / template_id / open_id）",
+      };
+    }
+
+    const tokenUrl =
+      `${this.apiBase}/cgi-bin/token?grant_type=client_credential` +
+      `&appid=${encodeURIComponent(this.appId)}` +
+      `&secret=${encodeURIComponent(this.appSecret)}`;
+
+    const tokenResp = await fetchJson(this.fetchImpl, tokenUrl, { method: "GET" });
+    const accessToken = tokenResp.json?.access_token;
+    if (!accessToken) {
+      const errcode = tokenResp.json?.errcode;
+      const hint =
+        errcode === 40164
+          ? "（微信公众平台 IP 白名单限制：EdgeOne 无固定公网出口 IP）"
+          : "";
+      return {
+        name: this.name,
+        ok: false,
+        detail: `获取 access_token 失败${hint}: ${tokenResp.json ? JSON.stringify(tokenResp.json) : tokenResp.text}`,
+      };
+    }
+
+    const lines = message.split("\n");
+    const title = lines[0] || "签到通知";
+    const content = lines.slice(1).join("\n");
+    const payload = {
+      touser: this.openId,
+      template_id: this.templateId,
+      data: {
+        first: { value: title, color: "#173177" },
+        keyword1: { value: content.slice(0, 200), color: "#173177" },
+        remark: {
+          value: content.length > 200 ? content.slice(200) : "签到完成",
+          color: "#999999",
+        },
+      },
+    };
+
+    const sendUrl = `${this.apiBase}/cgi-bin/message/template/send?access_token=${encodeURIComponent(accessToken)}`;
+    const { status, json, text } = await fetchJson(this.fetchImpl, sendUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const ok = json?.errcode === 0;
+    return {
+      name: this.name,
+      ok,
+      detail: ok ? "推送成功" : json?.errmsg || text || `HTTP ${status}`,
+    };
+  }
+}
+
 export class NotifierManager {
   constructor(config = {}, fetchImpl = fetch) {
     this.notifiers = [];
     this.pendingChannels = [];
     const notifyCfg = config.notify || {};
 
+    // 兼容老版本顶层 qmsg_key
+    const qmsgCfg = { ...(notifyCfg.qmsg || {}) };
+    const qmsgKey = qmsgCfg.key || config.qmsg_key;
+    if (qmsgKey) {
+      qmsgCfg.key = qmsgKey;
+      this.notifiers.push(new QmsgNotifier(qmsgCfg, fetchImpl));
+    }
+
     const onebotCfg = notifyCfg.onebot || {};
     if (onebotCfg.url) {
       this.notifiers.push(new OneBotNotifier(onebotCfg, fetchImpl));
     }
 
+    const emailCfg = notifyCfg.email || {};
+    if (emailCfg.smtp_host) {
+      this.notifiers.push(new EmailNotifier(emailCfg));
+    }
+
     const wecomCfg = notifyCfg.wecom || {};
     if (wecomCfg.webhook_url) {
       this.notifiers.push(new WeComNotifier(wecomCfg, fetchImpl));
+    }
+
+    const wechatMpCfg = notifyCfg.wechat_mp || {};
+    if (wechatMpCfg.app_id) {
+      this.notifiers.push(new WeChatMPNotifier(wechatMpCfg, fetchImpl));
     }
 
     const scCfg = notifyCfg.serverchan || {};
@@ -485,12 +674,6 @@ export class NotifierManager {
     if (cwCfg.url) {
       this.notifiers.push(new CustomWebhookNotifier(cwCfg, fetchImpl));
     }
-
-    // Track configured Phase 2 channels without throwing errors.
-    const qmsgKey = (notifyCfg.qmsg || {}).key || config.qmsg_key;
-    if (qmsgKey) this.pendingChannels.push("qmsg");
-    if ((notifyCfg.email || {}).smtp_host) this.pendingChannels.push("email");
-    if ((notifyCfg.wechat_mp || {}).app_id) this.pendingChannels.push("wechat_mp");
   }
 
   async sendAll(message) {
@@ -505,14 +688,6 @@ export class NotifierManager {
           detail: err.message || String(err),
         });
       }
-    }
-    for (const ch of this.pendingChannels) {
-      results.push({
-        name: ch,
-        ok: false,
-        skipped: true,
-        detail: "Phase 2 待补齐",
-      });
     }
     return results;
   }

@@ -283,6 +283,7 @@ body {
 .field > span {
   color: var(--muted);
   font-weight: 600;
+  line-height: 1.35;
 }
 
 input, select, textarea {
@@ -295,10 +296,15 @@ input, select, textarea {
   width: 100%;
 }
 
+input, select {
+  height: 38px;
+}
+
 .form-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 12px;
+  align-items: end;
 }
 
 .section-block {

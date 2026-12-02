@@ -558,6 +558,8 @@ notify:
   const logsData = await logsResp.json();
   assert.equal(logsData.history.length, 2);
   assert.equal(logsData.daily.completedAll, true);
+  assert.equal(logsData.daily.lastSkipped?.mode, "primary");
+  assert.equal(logsData.daily.lastSkipped?.reason, "already_completed");
 
   const inWin = verifyCronAccess(
     makeCtx("https://example.edgeone.cool/api/cron/sign-in", { method: "POST" }, {}),

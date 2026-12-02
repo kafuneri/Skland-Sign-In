@@ -116,6 +116,12 @@ export async function executeSignIn({
     );
     if (pending.length === 0) {
       dailyState.completedAll = true;
+      dailyState.lastSkipped = {
+        mode,
+        reason: "already_completed",
+        at: new Date().toISOString(),
+        region,
+      };
       await saveDailyState(context, dailyState);
       return {
         ok: true,

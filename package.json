@@ -5,6 +5,7 @@
   "type": "module",
   "license": "MIT",
   "scripts": {
+    "build": "node scripts/build-config.mjs",
     "dev": "edgeone makers dev",
     "test": "node tests/verify.mjs",
     "test:crypto": "node tests/crypto-align.mjs"

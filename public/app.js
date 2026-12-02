@@ -116,17 +116,54 @@ const NOTIFIER_SPECS = [
   },
 ];
 
+const NUMERIC_FIELD_LIMITS = [
+  { id: "cfgSleepRange", key: "RANDOM_SLEEP_SECS_RANGE", label: "随机延时上限", min: 0, max: 60, fallback: 20, unit: "秒" },
+  { id: "cfgDidCount", key: "DID_RETRY_COUNT", label: "设备指纹重试次数", min: 1, max: 3, fallback: 3, unit: "次" },
+  { id: "cfgDidInterval", key: "DID_RETRY_INTERVAL_SECS", label: "指纹重试间隔", min: 5, max: 15, fallback: 10, unit: "秒" },
+];
+
 const $ = (id) => document.getElementById(id);
 
 let toastTimer = null;
-function showToast(msg, isError = false) {
+function showToast(msg, isError = false, durationMs = 3200) {
   const el = $("toast");
   el.textContent = msg;
   el.style.background = isError ? "var(--danger)" : "var(--text)";
   el.style.color = isError ? "#fff" : "var(--surface)";
   el.classList.remove("hidden");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.add("hidden"), 3200);
+  toastTimer = setTimeout(() => el.classList.add("hidden"), durationMs);
+}
+
+function clampNumericField(spec, { notify = true } = {}) {
+  const input = $(spec.id);
+  if (!input) return { value: spec.fallback, corrected: false, message: "" };
+  const raw = input.value.trim();
+  if (!raw) {
+    input.value = String(spec.fallback);
+    return { value: spec.fallback, corrected: false, message: "" };
+  }
+
+  const num = Number(raw);
+  let clamped;
+  let corrected = false;
+  if (!Number.isFinite(num)) {
+    clamped = spec.fallback;
+    corrected = true;
+  } else {
+    const intVal = Math.trunc(num);
+    clamped = Math.max(spec.min, Math.min(spec.max, intVal));
+    corrected = clamped !== num;
+  }
+
+  input.value = String(clamped);
+  const message = corrected
+    ? `${spec.label}范围为 ${spec.min}–${spec.max} ${spec.unit}，已自动修正为 ${clamped}`
+    : "";
+  if (corrected && notify) {
+    showToast(message, false, 4000);
+  }
+  return { value: clamped, corrected, message };
 }
 
 async function apiFetch(url, options = {}) {
@@ -464,9 +501,14 @@ function renderConfigForm() {
 
 function collectFormToConfig() {
   const cfg = structuredClone(state.configObj || {});
-  cfg.RANDOM_SLEEP_SECS_RANGE = Number($("cfgSleepRange").value || 0);
-  cfg.DID_RETRY_COUNT = Number($("cfgDidCount").value || 3);
-  cfg.DID_RETRY_INTERVAL_SECS = Number($("cfgDidInterval").value || 10);
+  const adjustments = [];
+  for (const spec of NUMERIC_FIELD_LIMITS) {
+    const res = clampNumericField(spec, { notify: false });
+    cfg[spec.key] = res.value;
+    if (res.corrected && res.message) {
+      adjustments.push(res.message);
+    }
+  }
   cfg.log_level = $("cfgLogLevel").value || "info";
   cfg.edgeone = { ...(cfg.edgeone || {}), cron_window: $("cfgCronWindow").value.trim() || "06:45-08:30" };
 
@@ -530,7 +572,7 @@ function collectFormToConfig() {
       }
     }
   }
-  return cfg;
+  return { config: cfg, adjustments };
 }
 
 function renderHistory() {
@@ -732,10 +774,15 @@ $("saveConfigBtn").addEventListener("click", async () => {
   const btn = $("saveConfigBtn");
   btn.disabled = true;
   try {
-    const payload =
-      state.activeSubtab === "yaml"
-        ? { yaml: $("yamlTextarea").value }
-        : { config: collectFormToConfig() };
+    let adjustments = [];
+    let payload;
+    if (state.activeSubtab === "yaml") {
+      payload = { yaml: $("yamlTextarea").value };
+    } else {
+      const collected = collectFormToConfig();
+      payload = { config: collected.config };
+      adjustments = collected.adjustments;
+    }
     const res = await apiFetch("/api/config", {
       method: "PUT",
       body: JSON.stringify(payload),
@@ -745,7 +792,11 @@ $("saveConfigBtn").addEventListener("click", async () => {
     $("yamlTextarea").value = res.yaml;
     renderOverview();
     renderConfigForm();
-    showToast("配置已保存");
+    if (adjustments.length > 0) {
+      showToast(`配置已保存（${adjustments.join("；")}）`, false, 4500);
+    } else {
+      showToast("配置已保存");
+    }
   } catch (err) {
     showToast(err.message, true);
   } finally {
@@ -817,5 +868,9 @@ $("clearLogsBtn").addEventListener("click", async () => {
     showToast(err.message, true);
   }
 });
+
+for (const spec of NUMERIC_FIELD_LIMITS) {
+  $(spec.id)?.addEventListener("blur", () => clampNumericField(spec, { notify: true }));
+}
 
 bootstrap();

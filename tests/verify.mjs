@@ -27,6 +27,7 @@ const signInRoute = await import("../cloud-functions/api/sign-in.js");
 const logsRoute = await import("../cloud-functions/api/logs.js");
 const cronRoute = await import("../cloud-functions/api/cron/sign-in.js");
 const { verifyCronAccess } = await import("../cloud-functions/_lib/auth.js");
+const { normalizeRuntimeSettings } = await import("../cloud-functions/_lib/configSchema.js");
 
 const SERVER_CTX = { region: "ap-guangzhou", requestId: "test-req-1" };
 
@@ -647,6 +648,15 @@ notify:
   assert.equal(customCfgJson.schedule.cronSecretEnabled, true);
   assert.ok(!JSON.stringify(customCfgJson).includes(env.CRON_SECRET), "Must never leak CRON_SECRET");
   console.log("PASS [8/8] Dynamic schedule info & secret redaction verified");
+
+  // 8. Verify runtime clamping for sleep range (0-60s) and DID retry bounds
+  assert.equal(normalizeRuntimeSettings({ RANDOM_SLEEP_SECS_RANGE: 120 }).randomSleepRange, 60);
+  assert.equal(normalizeRuntimeSettings({ RANDOM_SLEEP_SECS_RANGE: 60 }).randomSleepRange, 60);
+  assert.equal(normalizeRuntimeSettings({ RANDOM_SLEEP_SECS_RANGE: -5 }).randomSleepRange, 0);
+  const clampedRetry = normalizeRuntimeSettings({ DID_RETRY_COUNT: 9, DID_RETRY_INTERVAL_SECS: 99 });
+  assert.equal(clampedRetry.didRetryCount, 3);
+  assert.equal(clampedRetry.didRetryIntervalSecs, 15);
+  console.log("PASS [9/9] Runtime numeric bounds clamping (0-60s sleep, 1-3 retries, 5-15s interval) verified");
 } finally {
   globalThis.fetch = origFetch;
   mockServer.close();

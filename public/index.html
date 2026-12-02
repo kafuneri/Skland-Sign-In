@@ -142,11 +142,11 @@
           <div id="subtab-form" class="subtab-panel active">
             <div class="section-block">
               <h3>基础与防风控设置</h3>
-              <p class="section-desc">适配云函数单次 120 秒运行上限；若已配置 CRON_SECRET，无密钥允许窗口不生效。</p>
+              <p class="section-desc">适配云函数单次 120 秒运行上限（随机延时上限 0–60 秒、指纹重试 1–3 次、重试间隔 5–15 秒，超限将自动修正）；若已配置 CRON_SECRET，无密钥允许窗口不生效。</p>
               <div class="form-grid">
                 <label class="field">
                   <span>随机延时上限 (秒)</span>
-                  <input id="cfgSleepRange" type="number" min="0" max="45" placeholder="0-45" />
+                  <input id="cfgSleepRange" type="number" min="0" max="60" placeholder="0-60" />
                 </label>
                 <label class="field">
                   <span>设备指纹重试次数</span>

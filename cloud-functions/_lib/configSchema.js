@@ -8,7 +8,7 @@ import yaml from "js-yaml";
 export const DEFAULT_CONFIG_YAML = `# ======================== 基础配置 (EdgeOne 版) ========================
 log_level: "info"
 
-# 随机睡眠秒数范围 (受 Cloud Functions 120s 上限约束，范围 0-45 秒)
+# 随机睡眠秒数范围 (受 Cloud Functions 120s 上限约束，范围 0-60 秒)
 RANDOM_SLEEP_SECS_RANGE: 20
 
 # 设备指纹获取失败重试配置 (范围: 次数 1-3, 间隔 5-15 秒)
@@ -155,7 +155,7 @@ export function normalizeRuntimeSettings(config = {}) {
 
   return {
     logLevel: String(config.log_level || "info").toLowerCase(),
-    randomSleepRange: clampInt(config.RANDOM_SLEEP_SECS_RANGE, 20, 0, 45),
+    randomSleepRange: clampInt(config.RANDOM_SLEEP_SECS_RANGE, 20, 0, 60),
     didRetryCount: clampInt(config.DID_RETRY_COUNT, 3, 1, 3),
     didRetryIntervalSecs: clampInt(config.DID_RETRY_INTERVAL_SECS, 10, 5, 15),
     cronWindow: String(config?.edgeone?.cron_window || "06:45-08:30").trim(),

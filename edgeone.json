@@ -1,0 +1,42 @@
+{
+  "nodeVersion": "22.11.0",
+  "installCommand": "npm install",
+  "buildCommand": "",
+  "outputDirectory": "public",
+  "headers": [
+    {
+      "source": "/api/*",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store"
+        }
+      ]
+    }
+  ],
+  "cloudFunctions": {
+    "maxDuration": 120
+  },
+  "schedules": [
+    {
+      "name": "skland-daily-primary",
+      "cron": "0 7 * * *",
+      "path": "/api/cron/sign-in",
+      "method": "POST",
+      "payload": {
+        "mode": "primary"
+      },
+      "timezone": "Asia/Shanghai"
+    },
+    {
+      "name": "skland-daily-retry",
+      "cron": "30 7 * * *",
+      "path": "/api/cron/sign-in",
+      "method": "POST",
+      "payload": {
+        "mode": "retry"
+      },
+      "timezone": "Asia/Shanghai"
+    }
+  ]
+}

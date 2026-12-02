@@ -1,6 +1,13 @@
-# 配置文件
+# 配置文件与本地环境变量
 config.yaml
 .env
+.env.local
+
+# Node.js 与 EdgeOne 构建产物
+node_modules/
+.edgeone/
+.local-blob/
+*.log
 
 # Python 缓存
 __pycache__/

@@ -1,121 +1,49 @@
-# Skland-Sign-In
+# Skland-Sign-In (EdgeOne Makers 版)
 
-森空岛自动签到脚本，用于实现森空岛平台下《明日方舟》与《终末地》的每日自动签到。  
-支持多账号管理及多种消息推送渠道。
+> 本分支（`edgeone`）专为腾讯云 **EdgeOne Makers** 免费版设计：通过 **广州（`ap-guangzhou`）Node Functions** 执行森空岛签到以规避海外 IP 风控，配合 **加密强一致 Blob 存储** 与 **静态 WebUI**，无需绑定备案域名即可在浏览器动态管理 `config.yaml` 与查看签到日志。
 
-## 环境要求
+## 核心特性
 
-* Python 3.8 或更高版本
-* 或 Docker 环境
-> 如没有NAS或服务器环境，可以使用`GitHub Actions`签到，但海外网络存在触发森空岛风控的风险（目前未发现），另外使用 GitHub Actions 运行签到脚本存在违反 GitHub ToS 的风险，请谨慎使用并自行承担后果。
-
-## 关于风控
-部分用户反馈遇到`'code': 1903`报错，[数美官方文档](https://help.ishumei.com/docs/correction/openness/#34-%E9%A3%8E%E9%99%A9%E7%B1%BB%E5%9E%8B)未给出具体风控原因，推测和海外IP有关。目前加入了`随机睡眠延迟`和`设备指纹获取重试`来避免该问题，如调节上述两项参数仍遭遇风控问题，请尝试国内IP环境运行该脚本。
-
-## 配置指南
-
-在使用前，请将目录下的 `config.example.yaml` 文件另存为 `config.yaml` 进行配置。
-
-```bash
-# 拉取代码
-git clone https://github.com/kafuneri/Skland-Sign-In.git && cd Skland-Sign-In
-cp config.example.yaml config.yaml
-```
-
-### 1. 填写用户信息
-
-在 `users` 列表下填写账号昵称和 Token。
-
-**如何获取 Token：**
-
-1. 登录 [森空岛官网](https://www.skland.com/)。
-2. 登录成功后，访问此链接：[https://web-api.skland.com/account/info/hg](https://web-api.skland.com/account/info/hg)
-3. 页面将返回一段 JSON 数据。请复制 `content` 字段中的长字符串。
-* 数据示例：`{"code":0,"data":{"content":"请复制这一长串字符"}}`
-
-### 2. 配置消息推送 (可选)
-
-本项目支持多种推送渠道，请在 `config.yaml` 的 `notify` 节点下配置：
-
-* **Qmsg 酱**：通过 QQ开放平台机器人 发送通知。
-* **OneBot V11**：支持 SnowLuma、NapCat、go-cqhttp 等，可推送至私聊或群聊。
-* **电子邮件 (SMTP)**：支持 QQ、网易等主流邮箱推送。
-* **企业微信**：通过群机器人 Webhook 推送。
-* **微信服务号**：通过公众号模板消息推送。
-* **Server 酱 (Turbo版/Server酱³ )**：通过微信/手机客户端推送。
-* **Bark**：通过 Bark App 推送到 iOS 设备，支持官方服务和自建 Bark Server。
-* **Telegram Bot**：通过 **Telegram** 机器人发送通知。
-* **钉钉群机器人**：通过钉钉自定义群机器人 Webhook推送，支持加签密钥。
-* **自定义 Webhook**：支持 **GET** 与 **POST** 请求，便于自由接入目前未支持的通知渠道。
-
-> 注意：请勿将真实的森空岛 Token、Webhook地址、加签密钥等敏感信息提交到公开仓库。
+* **广州国内节点执行**：部署时选择「中国大陆可用区」即固定在 `ap-guangzhou`（广州）节点运行，免去海外 IP 触发数美风控的烦恼。
+* **免备案临时域名可用**：仅需从 EdgeOne 控制台点击「预览」即可打开 WebUI 配置与调试；同时对所有接口实施 `ADMIN_PASSWORD` + `HttpOnly` Cookie 强制鉴权（防止非中国大陆网络直接访问默认域名）。
+* **Blob 加密动态配置**：原生使用 `@edgeone/pages-blob`（`consistency: "strong"`），整份 `config.yaml` 使用 **AES-256-GCM** 加密保存，告别环境变量 1000 字节上限。
+* **100% 兼容原版 `config.yaml`**：支持可视化表单编辑，也支持直接粘贴导入/导出原仓库的 `config.yaml`（表单保存自动保留未启用或后续扩展的渠道字段）。
+* **120 秒安全超时预算 + 定时自动补签**：[edgeone.json](./edgeone.json) 配置 `cloudFunctions.maxDuration: 120` 及两条每日定时任务：
+  * `07:00`（`Asia/Shanghai`）主任务签到（支持 0–45 秒随机延时）
+  * `07:30`（`Asia/Shanghai`）自动补签（若主任务已全员成功则幂等跳过，仅补签失败账号）
+* **通知渠道（Phase 1）**：支持 Bark、Server 酱 Turbo、Server 酱³、企业微信、钉钉（含 SEC 加签）、Telegram Bot、OneBot V11、自定义 Webhook 共 8 种纯 HTTP 渠道；`email`、`qmsg`、`wechat_mp` 待部署验证后补齐。
 
 ---
 
-## 部署方法
+## 部署步骤（腾讯云 EdgeOne Makers 免费版）
 
-### 方案一：Docker 部署 (推荐)
+> **注意**：`edgeone.json` 中的 `schedules`（定时任务）与 `cloudFunctions.maxDuration` **仅在 Git 集成部署模式下生效**，请勿使用“直接上传”创建项目。
 
-本项目内置了 Cron 定时任务（默认每天凌晨 01:00 运行），适合 NAS 或服务器环境。
-
-#### 使用 Docker Compose
-
-在项目目录下配置 `docker-compose.yml`（已内置，一般无需修改）并运行：
-
-```bash
-docker compose up -d
-```
-
-#### 使用 Docker Run
-
-```bash
-docker run -d \
-  --name skland-sign \
-  -v $(pwd)/config.yaml:/app/config.yaml:ro \
-  -e TZ=Asia/Shanghai \
-  kafuneri/skland-sign-in:latest
-```
-
-### 方案二：GitHub Actions 自动运行
-
-项目已内置 GitHub Actions 工作流，默认每天北京时间 01:00 自动运行一次，也可以在 GitHub 页面手动触发。
-
-1. 点击页面右上角的 Fork 按钮，将本项目推送到你自己的 GitHub 仓库。
-2. 在仓库页面进入 `Settings` -> `Secrets and variables` -> `Actions`。
-3. 新增 Repository secret，名称填写 `CONFIG_YAML`，内容填写你完整的 `config.yaml` 文件内容。
-4. 进入 `Actions` -> `Skland Sign In`，点击 `Run workflow` 可手动测试运行。
-
-> 注意：GitHub Actions 的 Cron 表达式使用 UTC 时间。默认工作流配置 `0 17 * * *` 对应北京时间次日 01:00。如需修改时间，请编辑 `.github/workflows/sign-in.yml` 中的 `schedule.cron`。
-
-### 方案三：源码运行
-
-1. 克隆本项目后安装依赖：
-```bash
-pip install -r requirements.txt
-```
-
-2. 执行签到脚本：
-```bash
-python3 main.py
-```
-
-脚本运行后会依次检查每个配置账号的签到状态：
-
-* 若未签到，则执行签到并获取奖励内容。
-* 若已签到，则跳过。
-* 运行结束后会输出简报，如果配置了相关通知渠道（如 Qmsg、Bark、邮件、钉钉等），则会发送对应的推送通知。
+1. 将本分支 `edgeone` 推送到你的 GitHub / Gitee / GitLab 仓库（个人长期部署且需启用 `CRON_SECRET` 时建议用**私有仓库**；使用公开仓库请勿填写 `CRON_SECRET`）。
+2. 登录 **腾讯云 EdgeOne 控制台 → Makers → 创建项目 → 导入 Git 仓库**，选择 `edgeone` 分支。
+3. **加速区域务必选择「中国大陆可用区」**（免费版固定广州 `ap-guangzhou`，请勿选全球可用区，否则海外请求可能路由到新加坡节点）。
+4. 构建配置保持默认（已通过 [edgeone.json](./edgeone.json) 声明 `nodeVersion: 22.11.0`、`outputDirectory: public`）。
+5. 进入 **项目设置 → 环境管理**，配置环境变量并保存：
+   * `ADMIN_PASSWORD`（**必填**）：WebUI 登录密码；若未设置 `CONFIG_ENCRYPT_KEY`，同时用于派生 Blob 配置的 AES-256-GCM 加密密钥。
+   * `CONFIG_ENCRYPT_KEY`（可选，推荐）：独立的配置加密密钥，设置后修改登录密码无需重新加密配置。
+   * `CRON_SECRET`（可选）：保护 `/api/cron/sign-in` 接口。
+     * 若使用**私有仓库**，可在 [edgeone.json](./edgeone.json) 的 `schedules[].payload` 中填入 `"secret": "你的CRON_SECRET"`；
+     * 若使用**公开仓库**，请勿把密钥提交到 `edgeone.json`，不设 `CRON_SECRET` 时接口会自动按 `edgeone.cron_window`（默认北京时间 `06:45-08:30`）与当日幂等锁拦截非定时段调用。
+6. 触发一次**重新部署**，部署完成后点击控制台「预览」按钮打开 WebUI 登录并添加账号、通知渠道即可。
 
 ---
 
-## 定时任务配置
+## 本地开发与验证
 
-若使用 Docker 部署，可以通过修改 `config.yaml` 中的 `cron` 字段来自定义执行时间（Cron 表达式）。  
-若使用 GitHub Actions 部署，请修改 `.github/workflows/sign-in.yml` 中的 `schedule.cron`。<br>
-若源码运行，建议配合计划任务实现每日自动运行，网上教程很多，此处不赘述。
+```bash
+npm install
 
-## 运行截图
-<img width="295" height="241" alt="526ba948ca826f2771da71e05d460f88" src="https://github.com/user-attachments/assets/ea769358-c39d-42d8-8019-5f5d826453ef" />
+# 1. 运行 Python 原版 vs Node 移植版逐字节加密对齐验证
+npm run test:crypto
 
-## 感谢以下项目
+# 2. 运行全链路 API / 加密 Blob / 定时幂等 / 8 种推送集成测试
+npm test
 
-* 本项目的核心 API 交互逻辑（`skland_api.py`）提取自 AstrBot 的开源插件 [astrbot_plugin_skland](https://github.com/Azincc/astrbot_plugin_skland)
+# 3. 验证 EdgeOne 路由生成（需先全局安装 edgeone CLI）
+npx edgeone makers generate-routes
+```

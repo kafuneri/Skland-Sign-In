@@ -1,0 +1,16 @@
+{
+  "name": "skland-sign-in-edgeone",
+  "version": "1.0.0",
+  "description": "Skland daily sign-in with WebUI and encrypted Blob config on Tencent Cloud EdgeOne Makers Node Functions",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "dev": "edgeone makers dev",
+    "test": "node tests/verify.mjs",
+    "test:crypto": "node tests/crypto-align.mjs"
+  },
+  "dependencies": {
+    "@edgeone/pages-blob": "^0.0.19",
+    "js-yaml": "^4.1.0"
+  }
+}

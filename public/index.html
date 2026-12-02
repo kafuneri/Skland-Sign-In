@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>森空岛签到姬 · EdgeOne 控制台</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div id="app" class="container">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-icon">📅</span>
+        <div>
+          <h1>森空岛签到姬</h1>
+          <p class="subtitle">EdgeOne Makers · Node Functions + 加密 Blob 存储</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <span id="regionBadge" class="badge badge-neutral">地域检测中...</span>
+        <button id="logoutBtn" class="btn btn-ghost hidden" type="button">退出登录</button>
+      </div>
+    </header>
+
+    <div id="toast" class="toast hidden" role="status"></div>
+
+    <!-- 未配置 ADMIN_PASSWORD 提示页 -->
+    <section id="setupView" class="card narrow hidden">
+      <h2>⚙️ 尚未完成环境变量初始化</h2>
+      <p class="muted">
+        为了保护你的森空岛 Token 与推送密钥（非中国大陆网络可直接访问默认域名，不能依赖临时预览链接），请先在腾讯云 EdgeOne 控制台设置管理员密码后重新部署：
+      </p>
+      <ol class="guide-list">
+        <li>进入 <strong>EdgeOne Makers 控制台 → 项目设置 → 环境管理</strong></li>
+        <li>添加环境变量 <code>ADMIN_PASSWORD</code>（必填，用于 WebUI 登录与加密 Blob 配置）</li>
+        <li>可选添加 <code>CONFIG_ENCRYPT_KEY</code>（独立配置加密密钥）与 <code>CRON_SECRET</code>（保护定时接口）</li>
+        <li>触发一次 <strong>重新部署</strong> 后刷新本页</li>
+      </ol>
+      <button id="recheckAuthBtn" class="btn btn-primary" type="button">我已配置并重部署，重新检测</button>
+    </section>
+
+    <!-- 登录页 -->
+    <section id="loginView" class="card narrow hidden">
+      <h2>🔐 管理员登录</h2>
+      <p class="muted">请输入环境变量 <code>ADMIN_PASSWORD</code> 中配置的管理员密码。</p>
+      <form id="loginForm" class="stack">
+        <label class="field">
+          <span>管理员密码</span>
+          <input id="loginPassword" type="password" autocomplete="current-password" required placeholder="输入 ADMIN_PASSWORD" />
+        </label>
+        <button class="btn btn-primary" type="submit">登录控制台</button>
+      </form>
+    </section>
+
+    <!-- 主面板 -->
+    <main id="mainView" class="hidden">
+      <nav class="tabs" role="tablist">
+        <button class="tab active" data-tab="overview" type="button">总览与执行</button>
+        <button class="tab" data-tab="config" type="button">配置管理</button>
+        <button class="tab" data-tab="logs" type="button">历史记录</button>
+      </nav>
+
+      <!-- Tab 1: 总览 -->
+      <section id="tab-overview" class="tab-panel active">
+        <div class="stats-grid">
+          <div class="card stat-card">
+            <div class="stat-label">函数执行地域</div>
+            <div id="statRegion" class="stat-value">-</div>
+            <div class="stat-hint">中国大陆可用区默认 ap-guangzhou（广州）</div>
+          </div>
+          <div class="card stat-card">
+            <div class="stat-label">今日签到进度</div>
+            <div id="statProgress" class="stat-value">-</div>
+            <div id="statDate" class="stat-hint">-</div>
+          </div>
+          <div class="card stat-card">
+            <div class="stat-label">每日定时计划</div>
+            <div class="stat-value">07:00 / 07:30</div>
+            <div class="stat-hint">Asia/Shanghai（主任务 + 自动补签）</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>快捷操作</h2>
+            <div class="btn-group">
+              <button id="runAllBtn" class="btn btn-primary" type="button">立即全部签到</button>
+              <button id="testNotifyBtn" class="btn btn-secondary" type="button">发送测试通知</button>
+              <button id="resetStateBtn" class="btn btn-ghost" type="button">重置今日状态锁</button>
+            </div>
+          </div>
+          <div id="accountStatusList" class="account-status-list"></div>
+        </div>
+
+        <div id="lastResultCard" class="card hidden">
+          <div class="card-header">
+            <h2>本次执行详情</h2>
+            <span id="lastResultMeta" class="muted"></span>
+          </div>
+          <pre id="lastResultMessage" class="code-output"></pre>
+          <div id="lastNotifyResults" class="notify-chips"></div>
+        </div>
+      </section>
+
+      <!-- Tab 2: 配置管理 -->
+      <section id="tab-config" class="tab-panel hidden">
+        <div class="card">
+          <div class="card-header">
+            <div class="subtabs">
+              <button class="subtab active" data-subtab="form" type="button">可视化表单</button>
+              <button class="subtab" data-subtab="yaml" type="button">YAML 源码（兼容原版）</button>
+            </div>
+            <div class="btn-group">
+              <button id="reloadConfigBtn" class="btn btn-ghost" type="button">刷新读取</button>
+              <button id="saveConfigBtn" class="btn btn-primary" type="button">加密保存到 Blob</button>
+            </div>
+          </div>
+
+          <div id="pendingChannelBanner" class="banner hidden"></div>
+
+          <!-- 子视图 A: 可视化表单 -->
+          <div id="subtab-form" class="subtab-panel active">
+            <div class="section-block">
+              <h3>基础与防风控设置（适配 120s 函数上限）</h3>
+              <div class="form-grid">
+                <label class="field">
+                  <span>随机延时上限 (0–45 秒)</span>
+                  <input id="cfgSleepRange" type="number" min="0" max="45" />
+                </label>
+                <label class="field">
+                  <span>设备指纹重试次数 (1–3)</span>
+                  <input id="cfgDidCount" type="number" min="1" max="3" />
+                </label>
+                <label class="field">
+                  <span>指纹重试间隔 (5–15 秒)</span>
+                  <input id="cfgDidInterval" type="number" min="5" max="15" />
+                </label>
+                <label class="field">
+                  <span>日志等级</span>
+                  <select id="cfgLogLevel">
+                    <option value="info">info</option>
+                    <option value="debug">debug</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>无密钥 Cron 允许窗口 (北京时间)</span>
+                  <input id="cfgCronWindow" type="text" placeholder="06:45-08:30" />
+                </label>
+              </div>
+            </div>
+
+            <div class="section-block">
+              <div class="section-head">
+                <div>
+                  <h3>森空岛账号列表</h3>
+                  <p class="muted">
+                    登录 <a href="https://www.skland.com/" target="_blank" rel="noreferrer">森空岛官网</a> 后访问
+                    <a href="https://web-api.skland.com/account/info/hg" target="_blank" rel="noreferrer">account/info/hg</a>
+                    复制 <code>data.content</code> 字段。
+                  </p>
+                </div>
+                <button id="addUserBtn" class="btn btn-secondary" type="button">+ 添加账号</button>
+              </div>
+              <div id="usersEditor" class="users-editor"></div>
+            </div>
+
+            <div class="section-block">
+              <h3>消息推送渠道（Phase 1 · 8 种纯 HTTP 渠道）</h3>
+              <p class="muted">填写参数即自动启用；留空则不启用。保存时自动保留已有配置文件中的其他字段。</p>
+              <div id="notifiersEditor" class="notifiers-editor"></div>
+            </div>
+          </div>
+
+          <!-- 子视图 B: YAML 源码 -->
+          <div id="subtab-yaml" class="subtab-panel hidden">
+            <div class="yaml-toolbar">
+              <label class="btn btn-secondary file-btn">
+                导入本地 config.yaml
+                <input id="importYamlFile" type="file" accept=".yaml,.yml,text/yaml" class="hidden" />
+              </label>
+              <button id="exportYamlBtn" class="btn btn-ghost" type="button">下载 config.yaml 备份</button>
+            </div>
+            <textarea id="yamlTextarea" class="yaml-editor" spellcheck="false" placeholder="粘贴完整的 config.yaml 内容..."></textarea>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tab 3: 历史记录 -->
+      <section id="tab-logs" class="tab-panel hidden">
+        <div class="card">
+          <div class="card-header">
+            <h2>签到执行历史（最近 50 次）</h2>
+            <div class="btn-group">
+              <button id="refreshLogsBtn" class="btn btn-ghost" type="button">刷新</button>
+              <button id="clearLogsBtn" class="btn btn-danger-ghost" type="button">清空历史</button>
+            </div>
+          </div>
+          <div id="historyList" class="history-list"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

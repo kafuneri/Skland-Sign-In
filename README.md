@@ -8,6 +8,7 @@
 * Python 3.8 或更高版本
 * 或 Docker 环境
 > 如没有NAS或服务器环境，可以使用`GitHub Actions`签到，但海外网络存在触发森空岛风控的风险（目前未发现），另外使用 GitHub Actions 运行签到脚本存在违反 GitHub ToS 的风险，请谨慎使用并自行承担后果。
+> 此外也可以通过本仓库的 [`edgeone` 分支](https://github.com/kafuneri/Skland-Sign-In/tree/edgeone) 部署到腾讯云 `EdgeOne Makers` 免费版，直接在广州国内节点运行并提供 WebUI 配置界面，无需自备服务器或绑定域名。
 
 ## 关于风控
 部分用户反馈遇到`'code': 1903`报错，[数美官方文档](https://help.ishumei.com/docs/correction/openness/#34-%E9%A3%8E%E9%99%A9%E7%B1%BB%E5%9E%8B)未给出具体风控原因，推测和海外IP有关。目前加入了`随机睡眠延迟`和`设备指纹获取重试`来避免该问题，如调节上述两项参数仍遭遇风控问题，请尝试国内IP环境运行该脚本。
@@ -105,13 +106,23 @@ python3 main.py
 * 若已签到，则跳过。
 * 运行结束后会输出简报，如果配置了相关通知渠道（如 Qmsg、Bark、邮件、钉钉等），则会发送对应的推送通知。
 
+### 方案四：腾讯云 EdgeOne Makers 部署
+
+如果你希望使用国内节点自动定时运行并直接通过网页管理配置，可以使用本仓库专门适配的 [`edgeone` 分支](https://github.com/kafuneri/Skland-Sign-In/tree/edgeone)（Node.js 云函数 + 加密 Blob 存储 + WebUI）。
+
+1. Fork 本仓库（保留 `edgeone` 分支）。
+2. 登录腾讯云 EdgeOne 控制台，进入 `Makers` -> `创建项目` -> `导入 Git 仓库`，部署分支选择 `edgeone`，加速区域选择「中国大陆可用区」（免费版默认广州节点，避免海外 IP 风控）。
+3. 进入项目 `设置` -> `环境管理`，添加必填环境变量 `ADMIN_PASSWORD`（WebUI 登录与配置加密密码），按需可选添加 `CRON_SECRET`、`CRON_PRIMARY`、`CRON_RETRY`、`CONFIG_ENCRYPT_KEY`，保存后触发一次重新部署。
+4. 部署完成后点击控制台的「预览」打开 WebUI，登录后即可通过可视化表单或直接导入原版 `config.yaml` 完成账号与推送渠道配置（完整说明与本地调试命令见 [edgeone 分支文档](https://github.com/kafuneri/Skland-Sign-In/tree/edgeone)）。
+
 ---
 
 ## 定时任务配置
 
 若使用 Docker 部署，可以通过修改 `config.yaml` 中的 `cron` 字段来自定义执行时间（Cron 表达式）。  
 若使用 GitHub Actions 部署，请修改 `.github/workflows/sign-in.yml` 中的 `schedule.cron`。<br>
-若源码运行，建议配合计划任务实现每日自动运行，网上教程很多，此处不赘述。
+若源码运行，建议配合计划任务实现每日自动运行，网上教程很多，此处不赘述。<br>
+若使用 EdgeOne Makers 部署，可在项目环境变量中配置 `CRON_PRIMARY` 和 `CRON_RETRY`（推荐使用无空格 `HH:MM` 格式，如 `07:00` 与 `07:30`，`CRON_RETRY=off` 可关闭补签），保存后重新部署即可生效。
 
 ## 运行截图
 <img width="295" height="241" alt="526ba948ca826f2771da71e05d460f88" src="https://github.com/user-attachments/assets/ea769358-c39d-42d8-8019-5f5d826453ef" />

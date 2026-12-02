@@ -33,7 +33,7 @@
       <ol class="guide-list">
         <li>进入 <strong>EdgeOne Makers 控制台 → 项目设置 → 环境管理</strong></li>
         <li>添加环境变量 <code>ADMIN_PASSWORD</code>（必填，用于 WebUI 登录与加密 Blob 配置）</li>
-        <li>可选添加 <code>CONFIG_ENCRYPT_KEY</code>（独立配置加密密钥）与 <code>CRON_SECRET</code>（保护定时接口）</li>
+        <li>可选添加 <code>CRON_SECRET</code>（自动注入定时请求校验）、<code>CRON_PRIMARY</code> / <code>CRON_RETRY</code>（自定义定时时间，默认 <code>0 7 * * *</code> / <code>30 7 * * *</code>）及 <code>CONFIG_ENCRYPT_KEY</code></li>
         <li>触发一次 <strong>重新部署</strong> 后刷新本页</li>
       </ol>
       <button id="recheckAuthBtn" class="btn btn-primary" type="button">我已配置并重部署，重新检测</button>
@@ -75,8 +75,8 @@
           </div>
           <div class="card stat-card">
             <div class="stat-label">每日定时计划</div>
-            <div class="stat-value">07:00 / 07:30</div>
-            <div class="stat-hint">Asia/Shanghai（主任务 + 自动补签）</div>
+            <div id="statSchedule" class="stat-value">-</div>
+            <div id="statScheduleHint" class="stat-hint">读取定时配置中...</div>
           </div>
         </div>
 

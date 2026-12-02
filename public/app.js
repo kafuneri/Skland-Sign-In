@@ -1,5 +1,6 @@
 const state = {
   region: "unknown",
+  schedule: null,
   configExists: false,
   configObj: null,
   yamlText: "",
@@ -150,6 +151,31 @@ function updateRegionUI(region) {
       : "badge badge-neutral";
   if ($("statRegion")) {
     $("statRegion").textContent = state.region;
+  }
+}
+
+function updateScheduleUI(schedule) {
+  if (!schedule) return;
+  state.schedule = schedule;
+
+  const valEl = $("statSchedule");
+  const hintEl = $("statScheduleHint");
+  if (valEl) {
+    valEl.textContent = schedule.display || "-";
+    valEl.title = `主任务: ${schedule.primary?.cron || "-"}${
+      schedule.retry ? ` | 补签: ${schedule.retry.cron}` : " | 已关闭补签"
+    }`;
+  }
+  if (hintEl) {
+    const modeDesc = schedule.retry ? "主任务 + 自动补签" : "仅主任务";
+    const secDesc = schedule.cronSecretEnabled ? "CRON_SECRET 已保护" : "时间窗口模式";
+    hintEl.textContent = `${schedule.timezone || "Asia/Shanghai"}（${modeDesc} · ${secDesc}）`;
+  }
+  const winInput = $("cfgCronWindow");
+  if (winInput) {
+    winInput.placeholder = schedule.cronSecretEnabled
+      ? "已启用 CRON_SECRET（此窗口不生效）"
+      : "06:45-08:30";
   }
 }
 
@@ -565,6 +591,7 @@ async function loadAllData() {
     apiFetch("/api/logs"),
   ]);
   updateRegionUI(cfgRes.region || logsRes.region);
+  updateScheduleUI(cfgRes.schedule || logsRes.schedule);
   state.configExists = cfgRes.exists;
   state.configObj = cfgRes.config;
   state.yamlText = cfgRes.yaml;
@@ -617,6 +644,7 @@ async function bootstrap() {
   try {
     const auth = await apiFetch("/api/auth");
     updateRegionUI(auth.region);
+    updateScheduleUI(auth.schedule);
     if (!auth.configured) {
       showAuthView("setup");
       return;

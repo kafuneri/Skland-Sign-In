@@ -575,7 +575,31 @@ notify:
   );
   assert.equal(outWin.ok, false);
   assert.equal(outWin.status, 403);
-  console.log("PASS [7/7] Logs API, no-store headers, and Cron time-window guard verified");
+  console.log("PASS [7/8] Logs API, no-store headers, and Cron time-window guard verified");
+
+  // 7. Verify dynamic schedule metadata (default + custom CRON_PRIMARY/CRON_RETRY/CRON_SECRET, no secret leak)
+  const defaultAuthResp = await authRoute.onRequestGet(
+    makeCtx("https://example.edgeone.cool/api/auth", {}, env)
+  );
+  const defaultAuthJson = await defaultAuthResp.json();
+  assert.equal(defaultAuthJson.schedule.display, "07:00 / 07:30");
+  assert.equal(defaultAuthJson.schedule.cronSecretEnabled, true);
+  assert.ok(!JSON.stringify(defaultAuthJson).includes(env.CRON_SECRET), "Must never leak CRON_SECRET");
+
+  const customEnv = {
+    ...env,
+    CRON_PRIMARY: "15 8 * * *",
+    CRON_RETRY: "off",
+  };
+  const customCfgResp = await configRoute.onRequestGet(
+    makeCtx("https://example.edgeone.cool/api/config", { headers: { cookie: cookiePair } }, customEnv)
+  );
+  const customCfgJson = await customCfgResp.json();
+  assert.equal(customCfgJson.schedule.display, "08:15");
+  assert.equal(customCfgJson.schedule.retry, null);
+  assert.equal(customCfgJson.schedule.cronSecretEnabled, true);
+  assert.ok(!JSON.stringify(customCfgJson).includes(env.CRON_SECRET), "Must never leak CRON_SECRET");
+  console.log("PASS [8/8] Dynamic schedule info & secret redaction verified");
 } finally {
   globalThis.fetch = origFetch;
   mockServer.close();

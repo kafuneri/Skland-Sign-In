@@ -8,6 +8,7 @@ import {
   parseYamlConfig,
 } from "../_lib/configSchema.js";
 import { PENDING_NOTIFIERS, SUPPORTED_NOTIFIERS } from "../_lib/notifier.js";
+import { getEffectiveScheduleInfo } from "../_lib/scheduleInfo.js";
 
 export async function onRequestGet(context) {
   const auth = requireAdmin(context);
@@ -23,6 +24,7 @@ export async function onRequestGet(context) {
       config,
       normalized: settings,
       region: context?.server?.region || "local",
+      schedule: getEffectiveScheduleInfo(context),
       supportedNotifiers: SUPPORTED_NOTIFIERS,
       pendingNotifiers: PENDING_NOTIFIERS,
     });

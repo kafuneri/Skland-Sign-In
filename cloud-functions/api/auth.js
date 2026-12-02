@@ -6,6 +6,7 @@ import {
   jsonResponse,
   verifySessionCookie,
 } from "../_lib/auth.js";
+import { getEffectiveScheduleInfo } from "../_lib/scheduleInfo.js";
 
 export async function onRequestGet(context) {
   const adminPassword = getAdminPassword(context);
@@ -15,6 +16,7 @@ export async function onRequestGet(context) {
     configured,
     authenticated,
     region: context?.server?.region || "local",
+    schedule: getEffectiveScheduleInfo(context),
   });
 }
 
@@ -47,6 +49,7 @@ export async function onRequestPost(context) {
       ok: true,
       authenticated: true,
       region: context?.server?.region || "local",
+      schedule: getEffectiveScheduleInfo(context),
     },
     200,
     { "Set-Cookie": buildSessionCookie(context.request, adminPassword) }

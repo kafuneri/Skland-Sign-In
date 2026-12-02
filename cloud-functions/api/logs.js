@@ -6,6 +6,7 @@ import {
   loadHistory,
 } from "../_lib/blobStore.js";
 import { getShanghaiDateStr } from "../_lib/runner.js";
+import { getEffectiveScheduleInfo } from "../_lib/scheduleInfo.js";
 
 export async function onRequestGet(context) {
   const auth = requireAdmin(context);
@@ -20,6 +21,7 @@ export async function onRequestGet(context) {
       ok: true,
       today: getShanghaiDateStr(),
       region: context?.server?.region || "local",
+      schedule: getEffectiveScheduleInfo(context),
       daily,
       history,
     });

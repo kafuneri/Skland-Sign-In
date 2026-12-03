@@ -59,9 +59,27 @@
 
 ## 定时任务与平台限制
 
-* EdgeOne Makers 的 `schedules` 最小精度为 **1 分钟**，且**相同任务名（`skland-daily-primary` / `skland-daily-retry`）的最小触发间隔为 1 天**；同日内短时间多次修改时间测试可能触发平台间隔限制。
+* EdgeOne Makers 的 `schedules` 最小精度为 **1 分钟**，且相同任务名（`skland-daily-primary` / `skland-daily-retry`）的**最小触发间隔为 1 天（按自然天计，非强制满 24 小时）**；例如前晚运行后次日清晨可正常触发，但同一自然天内多次修改相同任务名测试仍可能被跳过，实际触发时间也可能较设定提前约 1 分钟。
 * 单次云函数最大执行时长配置为 `120` 秒，内部对账号随机延时上限与多账号循环预留了安全时间预算。
 * 为防止未配置 `ADMIN_PASSWORD` 时被公网扫描，未设置管理员密码前 `/api/*` 管理及配置接口全部返回 `503`。
+
+### 外部请求触发签到（可选）
+
+如果已配置 `CRON_SECRET`，也可以由外部服务器（如本地 crontab 搭配任意随机延时 `sleep`）直接向 EdgeOne 发起 `POST /api/cron/sign-in` 触发签到，实际请求森空岛仍由广州国内节点执行，且无需修改环境变量重新部署：
+
+* **已绑定自定义公网域名**：全球任意网络均可直接请求 `https://<你的域名>/api/cron/sign-in`。
+* **使用默认预览域名（免备案）**：EdgeOne 目前仅对来自中国大陆的请求校验 `eo_token`，因此**境外服务器可直接裸连默认预览域名**（`https://<项目默认域名>/api/cron/sign-in`，无需 `eo_token`）；若未来平台调整策略不再允许境外直连预览域名，改用自定义域名或 EdgeOne 内置 `schedules` 即可。
+
+请求示例：
+
+```bash
+curl -fsS -X POST "https://<你的域名或项目默认域名>/api/cron/sign-in" \
+  -H "Content-Type: application/json" \
+  -H "x-cron-secret: <你的CRON_SECRET>" \
+  -d '{"mode":"primary"}'
+```
+
+`mode` 支持 `primary`（主任务）或 `retry`（仅补签当天尚未成功的账号）；与内置 `schedules` 共用当日幂等锁，同一天全部账号完成后再次调用会自动跳过（`already_completed`），不会重复签到或重复推送。
 
 ---
 

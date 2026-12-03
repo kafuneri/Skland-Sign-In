@@ -123,6 +123,29 @@ body {
   font-size: 20px;
 }
 
+.brand-title-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.brand-title-link:hover {
+  color: var(--primary);
+}
+
+.brand-title-link .github-icon {
+  width: 17px;
+  height: 17px;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.brand-title-link:hover .github-icon {
+  color: var(--primary);
+}
+
 .subtitle {
   margin: 2px 0 0;
   font-size: 13px;

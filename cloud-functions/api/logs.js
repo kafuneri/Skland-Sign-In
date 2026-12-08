@@ -13,13 +13,15 @@ export async function onRequestGet(context) {
   if (!auth.ok) return auth.response;
 
   try {
-    const [daily, history] = await Promise.all([
+    const today = getShanghaiDateStr();
+    const [rawDaily, history] = await Promise.all([
       loadDailyState(context),
       loadHistory(context),
     ]);
+    const daily = rawDaily && rawDaily.date === today ? rawDaily : null;
     return jsonResponse({
       ok: true,
-      today: getShanghaiDateStr(),
+      today,
       region: context?.server?.region || "local",
       schedule: getEffectiveScheduleInfo(context),
       daily,

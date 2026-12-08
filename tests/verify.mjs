@@ -28,6 +28,7 @@ const logsRoute = await import("../cloud-functions/api/logs.js");
 const cronRoute = await import("../cloud-functions/api/cron/sign-in.js");
 const { verifyCronAccess } = await import("../cloud-functions/_lib/auth.js");
 const { normalizeRuntimeSettings } = await import("../cloud-functions/_lib/configSchema.js");
+const { saveDailyState } = await import("../cloud-functions/_lib/blobStore.js");
 
 const SERVER_CTX = { region: "ap-guangzhou", requestId: "test-req-1" };
 
@@ -561,6 +562,16 @@ notify:
   assert.equal(logsData.daily.completedAll, true);
   assert.equal(logsData.daily.lastSkipped?.mode, "primary");
   assert.equal(logsData.daily.lastSkipped?.reason, "already_completed");
+
+  // Stale previous-day daily state must be filtered out from /api/logs
+  await saveDailyState(env, { date: "2020-01-01", completedAll: true, accounts: { old: { success: true } } });
+  const staleLogsResp = await logsRoute.onRequestGet(
+    makeCtx("https://example.edgeone.cool/api/logs", { headers: { cookie: cookiePair } }, env)
+  );
+  assert.equal(staleLogsResp.status, 200);
+  const staleLogsData = await staleLogsResp.json();
+  assert.equal(staleLogsData.daily, null);
+  await saveDailyState(env, logsData.daily);
 
   const inWin = verifyCronAccess(
     makeCtx("https://example.edgeone.cool/api/cron/sign-in", { method: "POST" }, {}),

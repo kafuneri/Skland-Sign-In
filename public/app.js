@@ -249,8 +249,8 @@ function el(tag, attrs = {}, children = []) {
 
 function renderOverview() {
   const users = state.configObj?.users || [];
-  const daily = state.daily;
   const today = state.today || "-";
+  const daily = state.daily && state.daily.date === today ? state.daily : null;
   $("statDate").textContent = `日期: ${today}`;
 
   let okCount = 0;

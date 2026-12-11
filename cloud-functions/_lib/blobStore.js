@@ -13,6 +13,7 @@ const STORE_NAME = "skland-sign-in";
 const CONFIG_KEY = "config/config.enc";
 const DAILY_STATE_KEY = "state/daily.json";
 const HISTORY_KEY = "logs/history.json";
+const CRON_DEBUG_KEY = "logs/cron-debug.json";
 
 function createLocalFileStore(rootDir) {
   const base = path.resolve(rootDir);
@@ -117,21 +118,42 @@ export async function clearDailyState(contextOrEnv) {
   await store.delete(DAILY_STATE_KEY);
 }
 
-export async function loadHistory(contextOrEnv) {
+async function loadJsonList(contextOrEnv, key) {
   const store = getBlobStore(contextOrEnv);
-  const list = await store.get(HISTORY_KEY, { type: "json", consistency: "strong" });
+  const list = await store.get(key, { type: "json", consistency: "strong" });
   return Array.isArray(list) ? list : [];
 }
 
-export async function appendHistory(contextOrEnv, entry, maxItems = 50) {
+async function appendJsonListItem(contextOrEnv, key, entry, maxItems) {
   const store = getBlobStore(contextOrEnv);
-  const existing = await loadHistory(contextOrEnv);
+  const existing = await loadJsonList(contextOrEnv, key);
   const next = [entry, ...existing].slice(0, maxItems);
-  await store.setJSON(HISTORY_KEY, next);
+  await store.setJSON(key, next);
   return next;
+}
+
+export async function loadHistory(contextOrEnv) {
+  return loadJsonList(contextOrEnv, HISTORY_KEY);
+}
+
+export async function appendHistory(contextOrEnv, entry, maxItems = 50) {
+  return appendJsonListItem(contextOrEnv, HISTORY_KEY, entry, maxItems);
 }
 
 export async function clearHistory(contextOrEnv) {
   const store = getBlobStore(contextOrEnv);
   await store.delete(HISTORY_KEY);
+}
+
+export async function loadCronDebugLogs(contextOrEnv) {
+  return loadJsonList(contextOrEnv, CRON_DEBUG_KEY);
+}
+
+export async function appendCronDebugLog(contextOrEnv, entry, maxItems = 20) {
+  return appendJsonListItem(contextOrEnv, CRON_DEBUG_KEY, entry, maxItems);
+}
+
+export async function clearCronDebugLogs(contextOrEnv) {
+  const store = getBlobStore(contextOrEnv);
+  await store.delete(CRON_DEBUG_KEY);
 }

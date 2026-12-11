@@ -1,7 +1,9 @@
 import { jsonResponse, requireAdmin } from "../_lib/auth.js";
 import {
+  clearCronDebugLogs,
   clearDailyState,
   clearHistory,
+  loadCronDebugLogs,
   loadDailyState,
   loadHistory,
 } from "../_lib/blobStore.js";
@@ -14,9 +16,10 @@ export async function onRequestGet(context) {
 
   try {
     const today = getShanghaiDateStr();
-    const [rawDaily, history] = await Promise.all([
+    const [rawDaily, history, cronDebugLogs] = await Promise.all([
       loadDailyState(context),
       loadHistory(context),
+      loadCronDebugLogs(context),
     ]);
     const daily = rawDaily && rawDaily.date === today ? rawDaily : null;
     return jsonResponse({
@@ -26,6 +29,7 @@ export async function onRequestGet(context) {
       schedule: getEffectiveScheduleInfo(context),
       daily,
       history,
+      cronDebugLogs,
     });
   } catch (err) {
     return jsonResponse({ error: `读取日志失败: ${err.message}` }, 500);
@@ -42,8 +46,10 @@ export async function onRequestDelete(context) {
   try {
     if (scope === "history") {
       await clearHistory(context);
+    } else if (scope === "debug") {
+      await clearCronDebugLogs(context);
     } else if (scope === "all") {
-      await Promise.all([clearDailyState(context), clearHistory(context)]);
+      await Promise.all([clearDailyState(context), clearHistory(context), clearCronDebugLogs(context)]);
     } else {
       await clearDailyState(context);
     }

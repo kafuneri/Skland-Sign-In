@@ -7,6 +7,7 @@ const state = {
   activeSubtab: "form",
   daily: null,
   history: [],
+  cronDebugLogs: [],
 };
 
 const NOTIFIER_SPECS = [
@@ -638,6 +639,75 @@ function renderHistory() {
   }
 }
 
+function getDebugOutcomeBadge(item) {
+  const outcome = item?.outcome || {};
+  const status = outcome.status || item?.auth?.status || 200;
+  if (item?.auth && !item.auth.ok) {
+    return { cls: "badge-err", text: `鉴权拦截 (${status})` };
+  }
+  if (!outcome.ok || status >= 400) {
+    return { cls: "badge-err", text: `请求异常 (${status})` };
+  }
+  if (outcome.skipped) {
+    return { cls: "badge-warn", text: `幂等跳过 (${status})` };
+  }
+  return { cls: "badge-ok", text: `执行完成 (${status})` };
+}
+
+function renderCronDebugLogs() {
+  const card = $("cronDebugCard");
+  const container = $("cronDebugList");
+  if (!card || !container) return;
+
+  const list = state.cronDebugLogs || [];
+  const isDebug = String(state.configObj?.log_level || "info").toLowerCase() === "debug";
+  card.classList.toggle("hidden", !isDebug && list.length === 0);
+
+  container.replaceChildren();
+  if (!list.length) {
+    container.appendChild(el("p", { className: "muted", textContent: "暂无定时请求调试记录。" }));
+    return;
+  }
+
+  for (const item of list) {
+    const badgeInfo = getDebugOutcomeBadge(item);
+    const geoParts = [item.geo?.regionCode || item.geo?.countryName, item.geo?.cisp].filter(Boolean);
+    const ipLabel = item.clientIp
+      ? `${item.clientIp}${geoParts.length ? ` (${geoParts.join(" · ")})` : ""}`
+      : "-";
+    const hostLabel = item.safeHeaders?.["eo-pages-host"] || "-";
+    const summaryText = `来源 IP: ${ipLabel} · 目标域名: ${hostLabel}`;
+
+    const entryCard = el("div", { className: "history-item" }, [
+      el("div", { className: "history-meta" }, [
+        el("div", { className: "btn-group" }, [
+          el("strong", {
+            textContent: new Date(item.at).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" }),
+          }),
+          el("span", {
+            className: "badge badge-neutral",
+            textContent: `${item.method || "POST"} ${item.pathname || "/api/cron/sign-in"}`,
+          }),
+          el("span", {
+            className: "badge badge-neutral",
+            textContent: `节点 ${item.server?.region || "-"}`,
+          }),
+          el("span", {
+            className: `badge ${badgeInfo.cls}`,
+            textContent: badgeInfo.text,
+          }),
+        ]),
+        el("span", { className: "muted", textContent: summaryText }),
+      ]),
+      el("details", { className: "debug-details" }, [
+        el("summary", { textContent: "查看脱敏请求详情" }),
+        el("pre", { className: "code-output", textContent: JSON.stringify(item, null, 2) }),
+      ]),
+    ]);
+    container.appendChild(entryCard);
+  }
+}
+
 async function loadAllData() {
   const [cfgRes, logsRes] = await Promise.all([
     apiFetch("/api/config"),
@@ -651,11 +721,13 @@ async function loadAllData() {
   state.today = logsRes.today;
   state.daily = logsRes.daily;
   state.history = logsRes.history || [];
+  state.cronDebugLogs = logsRes.cronDebugLogs || [];
 
   $("yamlTextarea").value = state.yamlText;
   renderOverview();
   renderConfigForm();
   renderHistory();
+  renderCronDebugLogs();
 }
 
 async function runSignIn(nicknames = null, triggerBtn = null) {
@@ -792,6 +864,7 @@ $("saveConfigBtn").addEventListener("click", async () => {
     $("yamlTextarea").value = res.yaml;
     renderOverview();
     renderConfigForm();
+    renderCronDebugLogs();
     if (adjustments.length > 0) {
       showToast(`配置已保存（${adjustments.join("；")}）`, false, 4500);
     } else {
@@ -864,6 +937,16 @@ $("clearLogsBtn").addEventListener("click", async () => {
     await apiFetch("/api/logs?scope=history", { method: "DELETE" });
     await loadAllData();
     showToast("历史记录已清空");
+  } catch (err) {
+    showToast(err.message, true);
+  }
+});
+
+$("clearDebugLogsBtn").addEventListener("click", async () => {
+  try {
+    await apiFetch("/api/logs?scope=debug", { method: "DELETE" });
+    await loadAllData();
+    showToast("调试抓包记录已清空");
   } catch (err) {
     showToast(err.message, true);
   }

@@ -149,7 +149,7 @@
           <div id="subtab-form" class="subtab-panel active">
             <div class="section-block">
               <h3>基础与防风控设置</h3>
-              <p class="section-desc">适配云函数单次 120 秒运行上限（随机延时上限 0–60 秒、指纹重试 1–3 次、重试间隔 5–15 秒，超限将自动修正）；若已配置 CRON_SECRET，无密钥允许窗口不生效。</p>
+              <p class="section-desc">适配云函数单次 120 秒运行上限（随机延时上限 0–60 秒、指纹重试 1–3 次、重试间隔 5–15 秒，超限将自动修正）；若已配置 CRON_SECRET，无密钥允许窗口不生效。日志等级设为 debug 时，将脱敏记录定时接口的请求来源、请求头与执行结果，便于排查漏签。</p>
               <div class="form-grid">
                 <label class="field">
                   <span>随机延时上限 (秒)</span>
@@ -228,6 +228,19 @@
             </div>
           </div>
           <div id="historyList" class="history-list"></div>
+        </div>
+
+        <div id="cronDebugCard" class="card hidden">
+          <div class="card-header">
+            <div>
+              <h2>定时请求调试抓包</h2>
+              <p class="section-desc">仅在日志等级设为 debug 时记录，保留最近 20 条（敏感头与密钥已自动脱敏）</p>
+            </div>
+            <div class="btn-group">
+              <button id="clearDebugLogsBtn" class="btn btn-danger-ghost" type="button">清空抓包</button>
+            </div>
+          </div>
+          <div id="cronDebugList" class="history-list"></div>
         </div>
       </section>
     </main>

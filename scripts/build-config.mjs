@@ -12,8 +12,8 @@ function normalizeCron(raw, fallback) {
   const trimmed = String(raw || "").trim();
   if (!trimmed) return fallback;
 
-  // 1. Recommended EdgeOne-console-safe HH:MM (or H:MM) daily time -> "M H * * *"
-  const timeMatch = trimmed.match(/^(\d{1,2}):(\d{2})$/);
+  // 1. Recommended EdgeOne-console-safe HH:MM (or H:MM, tolerating full-width ：) daily time -> "M H * * *"
+  const timeMatch = trimmed.match(/^(\d{1,2})[:：](\d{2})$/);
   if (timeMatch) {
     const hour = Number(timeMatch[1]);
     const minute = Number(timeMatch[2]);
@@ -38,11 +38,11 @@ function normalizeCron(raw, fallback) {
   return fallback;
 }
 
-function resolveRetryCron(raw) {
+function resolveOptionalCron(raw, fallback = null) {
   const trimmed = String(raw || "").trim();
-  if (!trimmed) return DEFAULT_CRON_RETRY;
+  if (!trimmed) return fallback;
   if (DISABLE_RETRY_VALUES.has(trimmed.toLowerCase())) return null;
-  return normalizeCron(trimmed, DEFAULT_CRON_RETRY);
+  return normalizeCron(trimmed, fallback);
 }
 
 function parseOutPath(argv, defaultPath) {
@@ -68,7 +68,7 @@ const rawConfig = fs.readFileSync(sourceConfigPath, "utf8");
 const config = JSON.parse(rawConfig);
 
 const primaryCron = normalizeCron(process.env.CRON_PRIMARY, DEFAULT_CRON_PRIMARY);
-const retryCron = resolveRetryCron(process.env.CRON_RETRY);
+const retryCron = resolveOptionalCron(process.env.CRON_RETRY, DEFAULT_CRON_RETRY);
 const cronSecret = String(process.env.CRON_SECRET || "").trim();
 
 function buildPayload(mode) {

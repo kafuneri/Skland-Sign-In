@@ -15,8 +15,8 @@ function normalizeCron(raw, fallback) {
   const trimmed = String(raw || "").trim();
   if (!trimmed) return fallback;
 
-  // 1. Recommended EdgeOne-console-safe HH:MM (or H:MM) daily time -> "M H * * *"
-  const timeMatch = trimmed.match(/^(\d{1,2}):(\d{2})$/);
+  // 1. Recommended EdgeOne-console-safe HH:MM (or H:MM, tolerating full-width ：) daily time -> "M H * * *"
+  const timeMatch = trimmed.match(/^(\d{1,2})[:：](\d{2})$/);
   if (timeMatch) {
     const hour = Number(timeMatch[1]);
     const minute = Number(timeMatch[2]);

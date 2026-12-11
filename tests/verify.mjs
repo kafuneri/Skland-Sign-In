@@ -562,6 +562,7 @@ notify:
   assert.equal(logsData.daily.completedAll, true);
   assert.equal(logsData.daily.lastSkipped?.mode, "primary");
   assert.equal(logsData.daily.lastSkipped?.reason, "already_completed");
+  assert.deepEqual(logsData.cronDebugLogs, [], "info log_level must not capture cron debug logs");
 
   // Stale previous-day daily state must be filtered out from /api/logs
   await saveDailyState(env, { date: "2020-01-01", completedAll: true, accounts: { old: { success: true } } });
@@ -616,6 +617,20 @@ notify:
   assert.equal(hhmmJson.schedule.cronSecretEnabled, true);
   assert.ok(!JSON.stringify(hhmmJson).includes(env.CRON_SECRET), "Must never leak CRON_SECRET");
 
+  // Full-width colon HH：MM tolerance
+  const fullWidthEnv = {
+    ...env,
+    CRON_PRIMARY: "08：15",
+    CRON_RETRY: "08：45",
+  };
+  const fullWidthResp = await configRoute.onRequestGet(
+    makeCtx("https://example.edgeone.cool/api/config", { headers: { cookie: cookiePair } }, fullWidthEnv)
+  );
+  const fullWidthJson = await fullWidthResp.json();
+  assert.equal(fullWidthJson.schedule.primary.cron, "15 8 * * *");
+  assert.equal(fullWidthJson.schedule.retry.cron, "45 8 * * *");
+  assert.equal(fullWidthJson.schedule.display, "08:15 / 08:45");
+
   // Underscore-delimited 5-field Cron + disabled retry
   const underscoreEnv = {
     ...env,
@@ -668,6 +683,81 @@ notify:
   assert.equal(clampedRetry.didRetryCount, 3);
   assert.equal(clampedRetry.didRetryIntervalSecs, 15);
   console.log("PASS [9/9] Runtime numeric bounds clamping (0-60s sleep, 1-3 retries, 5-15s interval) verified");
+
+  // 9. Verify log_level="debug" captures redacted cron request logs and supports clearing
+  const debugCfgResp = await configRoute.onRequestPut(
+    makeCtx(
+      "https://example.edgeone.cool/api/config",
+      {
+        method: "PUT",
+        headers: { cookie: cookiePair },
+        body: JSON.stringify({ config: { ...afterForm.config, log_level: "debug" } }),
+      },
+      env
+    )
+  );
+  assert.equal(debugCfgResp.status, 200);
+
+  const debugBadCron = await cronRoute.onRequestPost(
+    makeCtx(
+      "https://example.edgeone.cool/api/cron/sign-in",
+      { method: "POST", body: JSON.stringify({ mode: "primary", secret: "wrong" }) },
+      env
+    )
+  );
+  assert.equal(debugBadCron.status, 403);
+
+  const sampleCookie = "eo_token=secret123; eo_time=1796950000";
+  const debugOkCron = await cronRoute.onRequestPost(
+    makeCtx(
+      "https://example.edgeone.cool/api/cron/sign-in",
+      {
+        method: "POST",
+        headers: {
+          cookie: sampleCookie,
+          "eo-pages-host": "demo.edgeone.run",
+          "user-agent": "axios/1.18.1",
+        },
+        body: JSON.stringify({ mode: "retry", secret: env.CRON_SECRET }),
+      },
+      env
+    )
+  );
+  assert.equal(debugOkCron.status, 200);
+  const debugOkJson = await debugOkCron.json();
+  assert.equal(debugOkJson.reason, "already_completed");
+
+  const debugLogsResp = await logsRoute.onRequestGet(
+    makeCtx("https://example.edgeone.cool/api/logs", { headers: { cookie: cookiePair } }, env)
+  );
+  assert.equal(debugLogsResp.status, 200);
+  const debugLogsJson = await debugLogsResp.json();
+  const capturedDebug = debugLogsJson.cronDebugLogs;
+  assert.equal(capturedDebug.length, 2);
+  assert.deepEqual(capturedDebug[0].cookieNames, ["eo_token", "eo_time"]);
+  assert.equal(capturedDebug[0].safeHeaders.cookie, `<REDACTED len=${sampleCookie.length}>`);
+  assert.equal(capturedDebug[0].safeHeaders["eo-pages-host"], "demo.edgeone.run");
+  assert.equal(capturedDebug[0].auth.ok, true);
+  assert.equal(capturedDebug[0].outcome.status, 200);
+  assert.equal(capturedDebug[0].outcome.skipped, true);
+  assert.equal(capturedDebug[0].outcome.reason, "already_completed");
+  assert.equal(capturedDebug[1].auth.ok, false);
+  assert.equal(capturedDebug[1].outcome.status, 403);
+  const serializedDebug = JSON.stringify(capturedDebug);
+  assert.ok(!serializedDebug.includes(env.CRON_SECRET), "Must never leak CRON_SECRET in debug capture");
+  assert.ok(!serializedDebug.includes("secret123"), "Must never leak cookie values in debug capture");
+
+  const clearDebugResp = await logsRoute.onRequestDelete(
+    makeCtx("https://example.edgeone.cool/api/logs?scope=debug", { method: "DELETE", headers: { cookie: cookiePair } }, env)
+  );
+  assert.equal(clearDebugResp.status, 200);
+  const clearedLogsJson = await (
+    await logsRoute.onRequestGet(
+      makeCtx("https://example.edgeone.cool/api/logs", { headers: { cookie: cookiePair } }, env)
+    )
+  ).json();
+  assert.deepEqual(clearedLogsJson.cronDebugLogs, []);
+  console.log("PASS [10/10] Debug-level redacted cron request capture & clearing verified");
 } finally {
   globalThis.fetch = origFetch;
   mockServer.close();

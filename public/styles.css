@@ -491,6 +491,22 @@ input, select {
   margin-bottom: 8px;
 }
 
+.debug-details {
+  margin-top: 8px;
+}
+
+.debug-details summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  user-select: none;
+}
+
+.debug-details[open] .code-output {
+  margin-top: 8px;
+}
+
 .notify-chips {
   display: flex;
   gap: 8px;

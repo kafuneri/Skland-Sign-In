@@ -8,6 +8,7 @@
 * **免备案临时域名可用**：通过 EdgeOne 控制台点击「预览」即可打开 WebUI 配置与调试；所有管理及配置接口均通过 `ADMIN_PASSWORD` + `HttpOnly` Cookie 强制鉴权（防止非中国大陆网络直接访问默认域名）。
 * **加密动态配置与原版兼容**：使用 `@edgeone/pages-blob`（`consistency: "strong"`）存储并通过 AES-256-GCM 加密保存整份 `config.yaml`，不受环境变量 1000 字节上限限制；支持可视化表单，也支持直接粘贴导入/导出原仓库的 `config.yaml`。
 * **环境变量驱动定时与自动补签**：[edgeone.json](./edgeone.json) 声明 `cloudFunctions.maxDuration: 120`，并在构建期通过 [scripts/build-config.mjs](./scripts/build-config.mjs)（`npm run build`）读取环境变量生成每日主任务与自动补签任务（默认 `07:00` / `07:30`）；公开仓库可安全启用 `CRON_SECRET`，构建阶段自动注入请求载荷，代码中零密钥。
+* **按需脱敏抓包诊断**：配置 `log_level` 默认为 `info`（零额外开销）；在 WebUI 或 `config.yaml` 中改为 `debug` 后，`/api/cron/sign-in` 会自动将请求来源 IP、地域、脱敏请求头、Cookie 键名与执行结果写入 Blob，可在「历史记录」页查看与清空，方便排查定时触发异常。
 * **全量通知渠道支持**：支持 Qmsg 酱（兼容 3.0）、OneBot V11、电子邮件（SMTP）、企业微信群机器人、微信服务号、Server 酱 Turbo、Server 酱³、Bark、Telegram Bot、钉钉群机器人（含加签密钥）、自定义 Webhook 共 11 种通知渠道。
 
 ---
@@ -18,7 +19,7 @@
 
 1. 将本分支 `edgeone` 推送到你的 GitHub / Gitee / GitLab 仓库（公开或私有仓库均可，敏感变量均存放在 EdgeOne 控制台与加密 Blob 中）。
 2. 登录 **腾讯云 EdgeOne 控制台 → Makers → 创建项目 → 导入 Git 仓库**，选择 `edgeone` 分支。
-3. **加速区域选择「中国大陆可用区」**（免费版固定广州 `ap-guangzhou`，请勿选择全球可用区，否则海外请求可能路由到新加坡节点）。
+3. **云函数地域建议选择中国大陆 `ap-guangzhou`**：免费版创建项目时推荐选择「中国大陆可用区」，或在使用「全球可用区（含中国大陆）」时保留中国大陆 `ap-guangzhou`（若不需要海外节点可在控制台函数管理中关闭中国大陆以外节点），避免海外 IP 触发数美风控。
 4. 构建配置保持默认（已通过 [edgeone.json](./edgeone.json) 声明 `nodeVersion: 22.11.0`、`buildCommand: npm run build`、`outputDirectory: public`）。
 5. 进入 **项目设置 → 环境管理**，按需配置下列环境变量并保存。
 6. 触发一次**重新部署**，部署完成后点击控制台「预览」按钮打开 WebUI 登录并配置账号与通知渠道即可。
@@ -59,16 +60,18 @@
 
 ## 定时任务与平台限制
 
+> **平台定时调度说明**：经实测，在当前版本的 EdgeOne Makers 中，内置 `schedules` 在 `ap-guangzhou`（广州）与 `ap-singapore`（新加坡）节点均已可正常触发并完成签到；但托管型免费定时调度在平台侧变更或波动期间仍可能出现偶发漏发、短暂延迟生效或边缘拦截（曾观测到连续数日边缘层返回 `3XX/4XX` 且未进云函数的情况）。排查漏签时可在 WebUI「配置管理 → 日志等级」临时切换为 `debug`，即可在「历史记录 → 定时请求调试抓包」中查看最近 20 次 `/api/cron/sign-in` 的脱敏请求详情；若希望进一步提高稳定性，也可搭配下方的「外部请求触发」作为高可靠兜底。
+
 * EdgeOne Makers 的 `schedules` 最小精度为 **1 分钟**，且相同任务名（`skland-daily-primary` / `skland-daily-retry`）的**最小触发间隔为 1 天（按自然天计，非强制满 24 小时）**；例如前晚运行后次日清晨可正常触发，但同一自然天内多次修改相同任务名测试仍可能被跳过，实际触发时间也可能较设定提前约 1 分钟。
-* 单次云函数最大执行时长配置为 `120` 秒，内部对账号随机延时上限与多账号循环预留了安全时间预算。
+* 单次云函数最大执行时长配置为 `120` 秒，内部对账号随机延时上限（0–60 秒）与多账号循环预留了安全时间预算。
 * 为防止未配置 `ADMIN_PASSWORD` 时被公网扫描，未设置管理员密码前 `/api/*` 管理及配置接口全部返回 `503`。
 
-### 外部请求触发签到（可选）
+### 外部请求触发签到（推荐作为主力触发）
 
-如果已配置 `CRON_SECRET`，也可以由外部服务器（如本地 crontab 搭配任意随机延时 `sleep`）直接向 EdgeOne 发起 `POST /api/cron/sign-in` 触发签到，实际请求森空岛仍由广州国内节点执行，且无需修改环境变量重新部署：
+如果已配置 `CRON_SECRET`，推荐由外部定时入口（如 GitHub Actions 定时工作流仅发一次 `curl`、本地设备或 VPS 的 crontab 搭配任意随机延时 `sleep`、或第三方 Cron 服务）直接向 EdgeOne 发起 `POST /api/cron/sign-in` 触发签到。该方式不会暴露森空岛 Token 或触发海外 IP 风控（实际请求森空岛仍由广州国内节点发出），也不受平台 `schedules` 故障与重新部署限制：
 
-* **已绑定自定义公网域名**：全球任意网络均可直接请求 `https://<你的域名>/api/cron/sign-in`。
-* **使用默认预览域名（免备案）**：EdgeOne 目前仅对来自中国大陆的请求校验 `eo_token`，因此**境外服务器可直接裸连默认预览域名**（`https://<项目默认域名>/api/cron/sign-in`，无需 `eo_token`）；若未来平台调整策略不再允许境外直连预览域名，改用自定义域名或 EdgeOne 内置 `schedules` 即可。
+* **已绑定自定义公网域名**：全球任意网络（国内或境外）均可直接请求 `https://<你的域名>/api/cron/sign-in`。
+* **使用默认预览域名（免备案）**：EdgeOne 目前仅对来自中国大陆的请求校验 `eo_token`，因此**境外服务器或 GitHub Actions 可直接裸连默认预览域名**（`https://<项目默认域名>/api/cron/sign-in`，无需 `eo_token`）；若未来平台调整策略不再允许境外直连预览域名，改用自定义域名即可。
 
 请求示例：
 

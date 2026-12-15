@@ -29,6 +29,7 @@ const cronRoute = await import("../cloud-functions/api/cron/sign-in.js");
 const { verifyCronAccess } = await import("../cloud-functions/_lib/auth.js");
 const { normalizeRuntimeSettings } = await import("../cloud-functions/_lib/configSchema.js");
 const { saveDailyState } = await import("../cloud-functions/_lib/blobStore.js");
+const { SklandAPI } = await import("../cloud-functions/_lib/sklandApi.js");
 
 const SERVER_CTX = { region: "ap-guangzhou", requestId: "test-req-1" };
 
@@ -758,6 +759,37 @@ notify:
   ).json();
   assert.deepEqual(clearedLogsJson.cronDebugLogs, []);
   console.log("PASS [10/10] Debug-level redacted cron request capture & clearing verified");
+
+  // 10. Verify SklandAPI keeps connections reusable, uses progressive backoff, and surfaces cause/endpoint
+  const backoffSleeps = [];
+  const failApi = new SklandAPI({
+    maxRetries: 3,
+    sleepImpl: async (ms) => {
+      backoffSleeps.push(ms);
+    },
+    fetchImpl: async (reqUrl) => {
+      if (String(reqUrl).includes("fp-it.portal101.cn")) {
+        return new Response(JSON.stringify({ code: 1100, detail: { deviceId: "mockdid" } }), { status: 200 });
+      }
+      const cause = Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" });
+      throw new TypeError("fetch failed", { cause });
+    },
+  });
+  const baseHeaders = failApi._getBaseHeaders("Bdid");
+  const loginHeaders = failApi._getLoginHeaders("Bdid");
+  assert.ok(!("Connection" in baseHeaders) && !("connection" in baseHeaders), "Base headers must allow keep-alive");
+  assert.ok(!("Connection" in loginHeaders) && !("connection" in loginHeaders), "Login headers must allow keep-alive");
+
+  await assert.rejects(
+    () => failApi.getAuthorization("test-user-token"),
+    (err) => {
+      assert.ok(err.message.includes("as.hypergryph.com/user/oauth2/v2/grant"), err.message);
+      assert.ok(err.message.includes("ECONNRESET"), err.message);
+      return true;
+    }
+  );
+  assert.deepEqual(backoffSleeps, [1500, 3000]);
+  console.log("PASS [11/11] SklandAPI keep-alive headers, backoff [1500, 3000], and cause diagnostics verified");
 } finally {
   globalThis.fetch = origFetch;
   mockServer.close();

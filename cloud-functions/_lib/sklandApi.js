@@ -205,6 +205,35 @@ export function isSignedAlreadyError(error) {
   return SIGNED_ALREADY_KEYWORDS.some((kw) => errorLower.includes(kw));
 }
 
+function formatRequestError(url, err) {
+  if (!err) return new Error("Request failed");
+  const baseMsg = err.message || String(err);
+  if (baseMsg.startsWith("Invalid JSON response")) {
+    return err;
+  }
+
+  let endpoint = "";
+  try {
+    const parsed = new URL(String(url));
+    endpoint = `${parsed.host}${parsed.pathname}`;
+  } catch {
+    endpoint = String(url || "");
+  }
+
+  const causeParts = [];
+  let cur = err.cause;
+  for (let depth = 0; depth < 3 && cur; depth++) {
+    const part = [cur.code, cur.message].filter(Boolean).join(": ");
+    if (part && !causeParts.includes(part)) {
+      causeParts.push(part);
+    }
+    cur = cur.cause;
+  }
+
+  const detail = [endpoint, ...causeParts].filter(Boolean).join(" | ");
+  return new Error(detail ? `${baseMsg} (${detail})` : baseMsg, { cause: err });
+}
+
 export class SklandAPI {
   constructor({ maxRetries = 3, requestTimeoutMs = 15000, fetchImpl = fetch, sleepImpl } = {}) {
     this.maxRetries = maxRetries;
@@ -252,12 +281,14 @@ export class SklandAPI {
       } catch (err) {
         lastError = err;
         if (attempt < this.maxRetries) {
-          await this.sleepImpl(1000);
+          await this.sleepImpl(1500 * attempt);
         }
       }
     }
 
-    throw lastError || new Error(`Request failed after ${this.maxRetries} attempts`);
+    throw lastError
+      ? formatRequestError(url, lastError)
+      : new Error(`Request failed after ${this.maxRetries} attempts`);
   }
 
   async getDeviceId() {
@@ -317,7 +348,6 @@ export class SklandAPI {
     return {
       "User-Agent": USER_AGENT,
       "Accept-Encoding": "gzip",
-      Connection: "close",
       "X-Requested-With": "com.hypergryph.skland",
       dId: did,
     };
@@ -327,7 +357,6 @@ export class SklandAPI {
     return {
       "User-Agent": LOGIN_USER_AGENT,
       "Accept-Encoding": "gzip",
-      Connection: "close",
       dId: did,
     };
   }

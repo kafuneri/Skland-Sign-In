@@ -8,6 +8,7 @@ const state = {
   daily: null,
   history: [],
   cronDebugLogs: [],
+  accountIds: [],
 };
 
 const NOTIFIER_SPECS = [
@@ -37,7 +38,7 @@ const NOTIFIER_SPECS = [
     note: "建议使用 465 端口（启用 SSL）或 587 端口（关闭 SSL，使用 STARTTLS）。",
     fields: [
       { name: "smtp_host", label: "SMTP 服务器", placeholder: "如 smtp.qq.com" },
-      { name: "smtp_port", label: "端口", type: "number", placeholder: "465" },
+      { name: "smtp_port", label: "端口", type: "number", placeholder: "465", defaultValue: 465 },
       { name: "use_ssl", label: "启用 SSL", isBoolean: true },
       { name: "username", label: "邮箱账号" },
       { name: "password", label: "密码 / 授权码", type: "password" },
@@ -196,6 +197,18 @@ function updateRegionUI(region) {
   if ($("statRegion")) {
     $("statRegion").textContent = state.region;
   }
+  const regionHint = $("statRegionHint");
+  if (regionHint) {
+    if (state.region === "ap-guangzhou") {
+      regionHint.textContent = "中国大陆广州节点（国内直连）";
+    } else if (state.region === "ap-singapore") {
+      regionHint.textContent = "海外新加坡节点（跨境访问森空岛）";
+    } else if (state.region === "local") {
+      regionHint.textContent = "本地开发运行环境";
+    } else {
+      regionHint.textContent = region ? `当前执行节点: ${region}` : "正在检测执行节点";
+    }
+  }
 }
 
 function updateScheduleUI(schedule) {
@@ -275,9 +288,11 @@ function renderOverview() {
         ? "仅终末地"
         : "明日方舟 + 终末地";
 
-    // Match account state by nickname from daily state
+    // Match account state by accountId first, fallback to nickname
+    const accountId = state.accountIds?.[idx];
     const entry = daily?.accounts
-      ? Object.values(daily.accounts).find((a) => a.nickname === nickname)
+      ? (accountId && daily.accounts[accountId]) ||
+        Object.values(daily.accounts).find((a) => a.nickname === nickname)
       : null;
 
     if (entry?.success) okCount += 1;
@@ -464,6 +479,9 @@ function renderNotifiersEditor(notifyCfg = {}, fullConfig = {}) {
         control.dataset.channel = spec.key;
         control.dataset.field = f.name;
         control.dataset.kind = f.isArray ? "array" : f.type === "number" ? "number" : "string";
+        if (f.defaultValue !== undefined) {
+          control.dataset.defaultValue = String(f.defaultValue);
+        }
       }
 
       bodyGrid.appendChild(
@@ -496,8 +514,6 @@ function renderConfigForm() {
   if (!Array.isArray(cfg.users)) cfg.users = [];
   renderUsersEditor(cfg.users);
   renderNotifiersEditor(cfg.notify || {}, cfg);
-
-  $("pendingChannelBanner").classList.add("hidden");
 }
 
 function collectFormToConfig() {
@@ -526,8 +542,9 @@ function collectFormToConfig() {
     if (kind === "boolean") {
       cfg.notify[ch][field] = raw !== "false";
     } else if (kind === "number") {
-      const parsedNum = Number.parseInt(raw || "465", 10);
-      cfg.notify[ch][field] = Number.isFinite(parsedNum) ? parsedNum : 465;
+      const fallbackNum = Number.parseInt(input.dataset.defaultValue || "0", 10);
+      const parsedNum = Number.parseInt(raw || String(fallbackNum), 10);
+      cfg.notify[ch][field] = Number.isFinite(parsedNum) ? parsedNum : fallbackNum;
     } else if (kind === "array") {
       cfg.notify[ch][field] = raw
         ? raw.split(",").map((s) => s.trim()).filter(Boolean)
@@ -564,6 +581,7 @@ function collectFormToConfig() {
         delete cfg.notify[ch].key;
       } else if (ch === "bark" && field === "key") {
         delete cfg.notify[ch].device_keys;
+        delete cfg.notify[ch].device_key;
       }
       if (ch === "serverchan3" && field === "send_key" && raw.includes(",")) {
         cfg.notify[ch].send_keys = raw.split(",").map((s) => s.trim()).filter(Boolean);
@@ -718,6 +736,7 @@ async function loadAllData() {
   state.configExists = cfgRes.exists;
   state.configObj = cfgRes.config;
   state.yamlText = cfgRes.yaml;
+  state.accountIds = cfgRes.accountIds || [];
   state.today = logsRes.today;
   state.daily = logsRes.daily;
   state.history = logsRes.history || [];
@@ -861,6 +880,9 @@ $("saveConfigBtn").addEventListener("click", async () => {
     });
     state.configObj = res.config;
     state.yamlText = res.yaml;
+    if (Array.isArray(res.accountIds)) {
+      state.accountIds = res.accountIds;
+    }
     $("yamlTextarea").value = res.yaml;
     renderOverview();
     renderConfigForm();

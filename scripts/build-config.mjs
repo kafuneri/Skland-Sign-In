@@ -2,48 +2,13 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-
-const DEFAULT_CRON_PRIMARY = "0 7 * * *";
-const DEFAULT_CRON_RETRY = "30 7 * * *";
-const DEFAULT_CRON_TIMEZONE = "Asia/Shanghai";
-const DISABLE_RETRY_VALUES = new Set(["off", "none", "false", "disabled", "0"]);
-
-function normalizeCron(raw, fallback) {
-  const trimmed = String(raw || "").trim();
-  if (!trimmed) return fallback;
-
-  // 1. Recommended EdgeOne-console-safe HH:MM (or H:MM, tolerating full-width ：) daily time -> "M H * * *"
-  const timeMatch = trimmed.match(/^(\d{1,2})[:：](\d{2})$/);
-  if (timeMatch) {
-    const hour = Number(timeMatch[1]);
-    const minute = Number(timeMatch[2]);
-    if (hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59) {
-      return `${minute} ${hour} * * *`;
-    }
-    return fallback;
-  }
-
-  // 2. Space-free 5-field Cron joined by underscores (e.g. "0_7_*_*_1-5")
-  if (!/\s/.test(trimmed) && trimmed.includes("_")) {
-    const underscoreParts = trimmed.split(/_+/).filter(Boolean);
-    if (underscoreParts.length === 5) {
-      return underscoreParts.join(" ");
-    }
-  }
-
-  // 3. Backwards-compatible standard space-separated 5-field Cron
-  const cleaned = trimmed.replace(/\s+/g, " ");
-  const parts = cleaned.split(" ");
-  if (parts.length === 5) return cleaned;
-  return fallback;
-}
-
-function resolveOptionalCron(raw, fallback = null) {
-  const trimmed = String(raw || "").trim();
-  if (!trimmed) return fallback;
-  if (DISABLE_RETRY_VALUES.has(trimmed.toLowerCase())) return null;
-  return normalizeCron(trimmed, fallback);
-}
+import {
+  DEFAULT_CRON_PRIMARY,
+  DEFAULT_CRON_RETRY,
+  DEFAULT_CRON_TIMEZONE,
+  normalizeCron,
+  resolveOptionalCron,
+} from "../cloud-functions/_lib/scheduleInfo.js";
 
 function parseOutPath(argv, defaultPath) {
   for (let i = 0; i < argv.length; i += 1) {

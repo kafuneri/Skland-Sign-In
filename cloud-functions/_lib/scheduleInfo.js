@@ -11,7 +11,7 @@ export const DEFAULT_CRON_TIMEZONE = "Asia/Shanghai";
 
 const DISABLE_RETRY_VALUES = new Set(["off", "none", "false", "disabled", "0"]);
 
-function normalizeCron(raw, fallback) {
+export function normalizeCron(raw, fallback) {
   const trimmed = String(raw || "").trim();
   if (!trimmed) return fallback;
 
@@ -41,11 +41,15 @@ function normalizeCron(raw, fallback) {
   return fallback;
 }
 
-function resolveRetryCron(raw) {
+export function resolveOptionalCron(raw, fallback = null) {
   const trimmed = String(raw || "").trim();
-  if (!trimmed) return DEFAULT_CRON_RETRY;
+  if (!trimmed) return fallback;
   if (DISABLE_RETRY_VALUES.has(trimmed.toLowerCase())) return null;
-  return normalizeCron(trimmed, DEFAULT_CRON_RETRY);
+  return normalizeCron(trimmed, fallback);
+}
+
+function resolveRetryCron(raw) {
+  return resolveOptionalCron(raw, DEFAULT_CRON_RETRY);
 }
 
 export function formatCronShort(cronExpr) {

@@ -61,7 +61,8 @@ export async function executeSignIn({
   skipSleep = false,
   dryNotify = false,
   nowDate = new Date(),
-  apiFactory = () => new SklandAPI({ maxRetries: 3, requestTimeoutMs: 15000 }),
+  apiFactory = ({ deadlineMs } = {}) =>
+    new SklandAPI({ maxRetries: 3, requestTimeoutMs: 15000, deadlineMs }),
   notifierFactory = (cfg) => new NotifierManager(cfg),
   sleepImpl = defaultSleep,
 } = {}) {
@@ -171,7 +172,7 @@ export async function executeSignIn({
       }
     }
 
-    const api = apiFactory();
+    const api = apiFactory({ deadlineMs });
     let didOk = false;
     let lastDidError = "";
 

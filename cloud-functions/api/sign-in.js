@@ -26,7 +26,7 @@ export async function onRequestPost(context) {
         body?.message ||
         `📅 森空岛签到姬 · 测试通知\n✅ EdgeOne Node Functions 通知通道测试成功\n📍 执行地域: ${region}\n🕒 时间: ${new Date().toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" })}`;
 
-      if (!notifier.notifiers.length && !notifier.pendingChannels.length) {
+      if (!notifier.notifiers.length) {
         return jsonResponse(
           {
             ok: false,

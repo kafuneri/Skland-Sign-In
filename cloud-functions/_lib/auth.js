@@ -89,8 +89,14 @@ export function decryptText(payloadJson, secret) {
 
   const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv);
   decipher.setAuthTag(tag);
-  const plain = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
-  return plain.toString("utf8");
+  try {
+    const plain = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+    return plain.toString("utf8");
+  } catch {
+    throw new Error(
+      "配置解密失败（请确认 ADMIN_PASSWORD 或 CONFIG_ENCRYPT_KEY 未变更；若已修改登录密码，请将旧密码配置到 CONFIG_ENCRYPT_KEY 或重新保存配置）"
+    );
+  }
 }
 
 function parseCookies(cookieHeader) {
@@ -101,7 +107,11 @@ function parseCookies(cookieHeader) {
     if (idx <= 0) continue;
     const k = part.slice(0, idx).trim();
     const v = part.slice(idx + 1).trim();
-    out[k] = decodeURIComponent(v);
+    try {
+      out[k] = decodeURIComponent(v);
+    } catch {
+      out[k] = v;
+    }
   }
   return out;
 }
@@ -231,13 +241,22 @@ export function getShanghaiTimeMinutes(nowDate = new Date()) {
 
 export function isWithinCronWindow(windowExpr, nowDate = new Date()) {
   const expr = String(windowExpr || "06:45-08:30").trim();
-  if (!expr || expr === "*") return true;
+  if (expr === "*") return true;
+  if (!expr) return false;
 
-  const match = /^(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})$/.exec(expr);
-  if (!match) return true;
+  const match = /^(\d{1,2})[:：](\d{2})\s*-\s*(\d{1,2})[:：](\d{2})$/.exec(expr);
+  if (!match) return false;
 
-  const startMin = Number(match[1]) * 60 + Number(match[2]);
-  const endMin = Number(match[3]) * 60 + Number(match[4]);
+  const sh = Number(match[1]);
+  const sm = Number(match[2]);
+  const eh = Number(match[3]);
+  const em = Number(match[4]);
+  if (sh < 0 || sh > 23 || eh < 0 || eh > 23 || sm < 0 || sm > 59 || em < 0 || em > 59) {
+    return false;
+  }
+
+  const startMin = sh * 60 + sm;
+  const endMin = eh * 60 + em;
   const curMin = getShanghaiTimeMinutes(nowDate);
 
   if (startMin <= endMin) {
@@ -255,11 +274,9 @@ export function verifyCronAccess(context, payload = {}, cronWindow = "06:45-08:3
 
   const cronSecret = getEnvValue(context, "CRON_SECRET");
   if (cronSecret && String(cronSecret).trim()) {
-    const url = new URL(context.request.url);
     const provided =
       payload?.secret ||
       context.request.headers.get("x-cron-secret") ||
-      url.searchParams.get("secret") ||
       "";
     if (!provided || !constantTimeEqual(provided, String(cronSecret).trim())) {
       return { ok: false, status: 403, error: "CRON_SECRET 校验失败" };

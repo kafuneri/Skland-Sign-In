@@ -41,6 +41,7 @@ export async function onRequestPost(context) {
 
   const password = String(body?.password || "");
   if (!password || !constantTimeEqual(password, adminPassword)) {
+    await new Promise((resolve) => setTimeout(resolve, 500));
     return jsonResponse({ error: "管理员密码错误" }, 401);
   }
 

@@ -141,6 +141,47 @@ export function deepMergePreserve(baseObj, incomingObj) {
   return out;
 }
 
+/** Merge WebUI form config while letting explicitly deleted legacy/map fields stay removed. */
+export function mergeFormConfig(existingConfig = {}, incomingConfig = {}) {
+  const merged = deepMergePreserve(existingConfig, incomingConfig);
+  if (!isPlainObject(merged) || !isPlainObject(incomingConfig)) {
+    return merged;
+  }
+
+  if (!("qmsg_key" in incomingConfig)) {
+    delete merged.qmsg_key;
+  }
+
+  const inBark = incomingConfig.notify?.bark;
+  if (isPlainObject(inBark) && isPlainObject(merged.notify?.bark)) {
+    if (!("device_keys" in inBark)) {
+      delete merged.notify.bark.device_keys;
+    }
+    if (!("device_key" in inBark) && "key" in inBark) {
+      delete merged.notify.bark.device_key;
+    }
+  }
+
+  const inSc3 = incomingConfig.notify?.serverchan3;
+  if (isPlainObject(inSc3) && isPlainObject(merged.notify?.serverchan3)) {
+    if (!("send_keys" in inSc3)) {
+      delete merged.notify.serverchan3.send_keys;
+    }
+  }
+
+  const inWebhook = incomingConfig.notify?.custom_webhook;
+  if (isPlainObject(inWebhook) && isPlainObject(merged.notify?.custom_webhook)) {
+    if ("headers" in inWebhook) {
+      merged.notify.custom_webhook.headers = inWebhook.headers;
+    }
+    if ("body_template" in inWebhook) {
+      merged.notify.custom_webhook.body_template = inWebhook.body_template;
+    }
+  }
+
+  return merged;
+}
+
 export function normalizeRuntimeSettings(config = {}) {
   const users = Array.isArray(config.users)
     ? config.users

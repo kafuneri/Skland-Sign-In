@@ -108,7 +108,3 @@ async function handleCron(context) {
 export async function onRequestPost(context) {
   return handleCron(context);
 }
-
-export async function onRequestGet(context) {
-  return handleCron(context);
-}

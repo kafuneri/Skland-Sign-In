@@ -23,13 +23,62 @@ export const SUPPORTED_NOTIFIERS = [
   "custom_webhook",
 ];
 
-export const PENDING_NOTIFIERS = [];
+function defaultSleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
-async function fetchJson(fetchImpl, url, init = {}) {
-  const resp = await fetchImpl(url, {
-    ...init,
-    signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
-  });
+function truncateText(str, maxLen = 200) {
+  const clean = String(str ?? "").trim();
+  if (!clean) return "";
+  return clean.length > maxLen ? `${clean.slice(0, maxLen)}...` : clean;
+}
+
+function formatNotifierError(err) {
+  if (!err) return "Unknown error";
+  const baseMsg = err.message || String(err);
+  const causeParts = [];
+  let cur = err.cause;
+  for (let depth = 0; depth < 2 && cur; depth++) {
+    const part = [cur.code, cur.message].filter(Boolean).join(": ");
+    if (part && !causeParts.includes(part)) {
+      causeParts.push(part);
+    }
+    cur = cur.cause;
+  }
+  const combined = causeParts.length ? `${baseMsg} (${causeParts.join(" | ")})` : baseMsg;
+  return truncateText(combined, 200);
+}
+
+async function fetchWithRetry(
+  fetchImpl,
+  url,
+  init = {},
+  { maxRetries = 2, retryDelayMs = 800, sleepImpl = defaultSleep } = {}
+) {
+  let lastError = null;
+  for (let attempt = 1; attempt <= maxRetries; attempt++) {
+    try {
+      const resp = await fetchImpl(url, {
+        ...init,
+        signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
+      });
+      if (resp.status >= 500 && attempt < maxRetries) {
+        await sleepImpl(retryDelayMs);
+        continue;
+      }
+      return resp;
+    } catch (err) {
+      lastError = err;
+      if (attempt < maxRetries) {
+        await sleepImpl(retryDelayMs);
+      }
+    }
+  }
+  throw lastError;
+}
+
+async function fetchJson(fetchImpl, url, init = {}, sleepImpl = defaultSleep) {
+  const resp = await fetchWithRetry(fetchImpl, url, init, { sleepImpl });
   const text = await resp.text();
   let json = null;
   try {
@@ -105,9 +154,10 @@ function formatWebhookTemplate(template, message) {
 }
 
 class BarkNotifier {
-  constructor(cfg, fetchImpl) {
+  constructor(cfg, fetchImpl, sleepImpl = defaultSleep) {
     this.name = "Bark";
     this.fetchImpl = fetchImpl;
+    this.sleepImpl = sleepImpl;
     this.baseUrl = (cfg.base_url || "https://api.day.app").replace(/\/+$/, "");
     this.deviceKeys = parseList(cfg.device_keys || cfg.device_key || cfg.key);
     this.group = cfg.group || "Skland";
@@ -141,24 +191,30 @@ class BarkNotifier {
       if (v) payload[k] = v;
     }
 
-    const { status, json, text } = await fetchJson(this.fetchImpl, `${this.baseUrl}/push`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
+    const { status, json, text } = await fetchJson(
+      this.fetchImpl,
+      `${this.baseUrl}/push`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      },
+      this.sleepImpl
+    );
     const ok = status === 200 && (json?.code === 0 || json?.code === 200 || json?.code === undefined);
     return {
       name: this.name,
       ok,
-      detail: ok ? "推送成功" : json?.message || text || `HTTP ${status}`,
+      detail: ok ? "推送成功" : truncateText(json?.message || text, 200) || `HTTP ${status}`,
     };
   }
 }
 
 class ServerChanNotifier {
-  constructor(cfg, fetchImpl) {
+  constructor(cfg, fetchImpl, sleepImpl = defaultSleep) {
     this.name = "ServerChan";
     this.fetchImpl = fetchImpl;
+    this.sleepImpl = sleepImpl;
     this.sendKey = cfg.send_key;
   }
 
@@ -174,21 +230,23 @@ class ServerChanNotifier {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
         body: form.toString(),
-      }
+      },
+      this.sleepImpl
     );
     const ok = json?.code === 0;
     return {
       name: this.name,
       ok,
-      detail: ok ? "推送成功" : json?.message || text || `HTTP ${status}`,
+      detail: ok ? "推送成功" : truncateText(json?.message || text, 200) || `HTTP ${status}`,
     };
   }
 }
 
 class ServerChan3Notifier {
-  constructor(cfg, fetchImpl) {
+  constructor(cfg, fetchImpl, sleepImpl = defaultSleep) {
     this.name = "ServerChan3";
     this.fetchImpl = fetchImpl;
+    this.sleepImpl = sleepImpl;
     this.sendKeys = parseList(cfg.send_keys || cfg.send_key || "");
   }
 
@@ -206,54 +264,66 @@ class ServerChan3Notifier {
     for (const key of this.sendKeys) {
       try {
         const url = buildServerChan3Url(key);
-        const { status, json, text } = await fetchJson(this.fetchImpl, url, {
-          method: "POST",
-          headers: { "Content-Type": "application/json;charset=utf-8" },
-          body: payload,
-        });
+        const { status, json, text } = await fetchJson(
+          this.fetchImpl,
+          url,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json;charset=utf-8" },
+            body: payload,
+          },
+          this.sleepImpl
+        );
         if (json?.code !== 0) {
           allOk = false;
-          errors.push(`${key.slice(0, 8)}...: ${json?.message || text || `HTTP ${status}`}`);
+          errors.push(`${key.slice(0, 8)}...: ${truncateText(json?.message || text, 200) || `HTTP ${status}`}`);
         }
       } catch (err) {
         allOk = false;
-        errors.push(`${key.slice(0, 8)}...: ${err.message}`);
+        errors.push(`${key.slice(0, 8)}...: ${formatNotifierError(err)}`);
       }
     }
     return {
       name: this.name,
       ok: allOk,
-      detail: allOk ? "推送成功" : errors.join("; "),
+      detail: allOk ? "推送成功" : truncateText(errors.join("; "), 200),
     };
   }
 }
 
 class WeComNotifier {
-  constructor(cfg, fetchImpl) {
+  constructor(cfg, fetchImpl, sleepImpl = defaultSleep) {
     this.name = "WeCom";
     this.fetchImpl = fetchImpl;
+    this.sleepImpl = sleepImpl;
     this.webhookUrl = cfg.webhook_url;
   }
 
   async send(message) {
-    const { status, json, text } = await fetchJson(this.fetchImpl, this.webhookUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ msgtype: "text", text: { content: message } }),
-    });
+    const { status, json, text } = await fetchJson(
+      this.fetchImpl,
+      this.webhookUrl,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ msgtype: "text", text: { content: message } }),
+      },
+      this.sleepImpl
+    );
     const ok = json?.errcode === 0;
     return {
       name: this.name,
       ok,
-      detail: ok ? "推送成功" : json?.errmsg || text || `HTTP ${status}`,
+      detail: ok ? "推送成功" : truncateText(json?.errmsg || text, 200) || `HTTP ${status}`,
     };
   }
 }
 
 class DingTalkNotifier {
-  constructor(cfg, fetchImpl) {
+  constructor(cfg, fetchImpl, sleepImpl = defaultSleep) {
     this.name = "DingTalk";
     this.fetchImpl = fetchImpl;
+    this.sleepImpl = sleepImpl;
     this.webhookUrl = (cfg.webhook_url || "").trim();
     this.secret = (cfg.secret || "").trim();
   }
@@ -263,27 +333,33 @@ class DingTalkNotifier {
       return { name: this.name, ok: false, detail: "未配置 webhook_url" };
     }
     const url = buildDingTalkSignedUrl(this.webhookUrl, this.secret);
-    const { status, json, text } = await fetchJson(this.fetchImpl, url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ msgtype: "text", text: { content: message } }),
-    });
+    const { status, json, text } = await fetchJson(
+      this.fetchImpl,
+      url,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ msgtype: "text", text: { content: message } }),
+      },
+      this.sleepImpl
+    );
     if (!json) {
-      return { name: this.name, ok: false, detail: `HTTP ${status} 非 JSON 响应: ${text}` };
+      return { name: this.name, ok: false, detail: `HTTP ${status} 非 JSON 响应: ${truncateText(text, 200)}` };
     }
     const ok = status === 200 && json.errcode === 0;
     return {
       name: this.name,
       ok,
-      detail: ok ? "推送成功" : `errcode=${json.errcode}, errmsg=${json.errmsg}`,
+      detail: ok ? "推送成功" : truncateText(`errcode=${json.errcode}, errmsg=${json.errmsg}`, 200),
     };
   }
 }
 
 class TelegramNotifier {
-  constructor(cfg, fetchImpl) {
+  constructor(cfg, fetchImpl, sleepImpl = defaultSleep) {
     this.name = "Telegram";
     this.fetchImpl = fetchImpl;
+    this.sleepImpl = sleepImpl;
     this.botToken = cfg.bot_token || "";
     this.chatId = cfg.chat_id || "";
     this.baseUrl = (cfg.base_url || "https://api.telegram.org").replace(/\/+$/, "");
@@ -294,24 +370,30 @@ class TelegramNotifier {
       return { name: this.name, ok: false, detail: "未配置 bot_token 或 chat_id" };
     }
     const url = `${this.baseUrl}/bot${this.botToken}/sendMessage`;
-    const { status, json, text } = await fetchJson(this.fetchImpl, url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ chat_id: this.chatId, text: message }),
-    });
+    const { status, json, text } = await fetchJson(
+      this.fetchImpl,
+      url,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ chat_id: this.chatId, text: message }),
+      },
+      this.sleepImpl
+    );
     const ok = Boolean(json?.ok);
     return {
       name: this.name,
       ok,
-      detail: ok ? "推送成功" : json?.description || text || `HTTP ${status}`,
+      detail: ok ? "推送成功" : truncateText(json?.description || text, 200) || `HTTP ${status}`,
     };
   }
 }
 
 class OneBotNotifier {
-  constructor(cfg, fetchImpl) {
+  constructor(cfg, fetchImpl, sleepImpl = defaultSleep) {
     this.name = "OneBot";
     this.fetchImpl = fetchImpl;
+    this.sleepImpl = sleepImpl;
     this.url = (cfg.url || "").replace(/\/+$/, "");
     this.accessToken = cfg.access_token || "";
     this.privateIds = this._parseIds(cfg.private_ids);
@@ -345,15 +427,16 @@ class OneBotNotifier {
             method: "POST",
             headers,
             body: JSON.stringify({ user_id: userId, message }),
-          }
+          },
+          this.sleepImpl
         );
         if (json?.status !== "ok" && json?.retcode !== 0) {
           allOk = false;
-          errors.push(`私聊 ${userId}: ${json ? JSON.stringify(json) : text || status}`);
+          errors.push(`私聊 ${userId}: ${truncateText(json ? JSON.stringify(json) : text || status, 200)}`);
         }
       } catch (err) {
         allOk = false;
-        errors.push(`私聊 ${userId}: ${err.message}`);
+        errors.push(`私聊 ${userId}: ${formatNotifierError(err)}`);
       }
     }
 
@@ -366,30 +449,32 @@ class OneBotNotifier {
             method: "POST",
             headers,
             body: JSON.stringify({ group_id: groupId, message }),
-          }
+          },
+          this.sleepImpl
         );
         if (json?.status !== "ok" && json?.retcode !== 0) {
           allOk = false;
-          errors.push(`群聊 ${groupId}: ${json ? JSON.stringify(json) : text || status}`);
+          errors.push(`群聊 ${groupId}: ${truncateText(json ? JSON.stringify(json) : text || status, 200)}`);
         }
       } catch (err) {
         allOk = false;
-        errors.push(`群聊 ${groupId}: ${err.message}`);
+        errors.push(`群聊 ${groupId}: ${formatNotifierError(err)}`);
       }
     }
 
     return {
       name: this.name,
       ok: allOk,
-      detail: allOk ? "推送成功" : errors.join("; "),
+      detail: allOk ? "推送成功" : truncateText(errors.join("; "), 200),
     };
   }
 }
 
 class CustomWebhookNotifier {
-  constructor(cfg, fetchImpl) {
+  constructor(cfg, fetchImpl, sleepImpl = defaultSleep) {
     this.name = "CustomWebhook";
     this.fetchImpl = fetchImpl;
+    this.sleepImpl = sleepImpl;
     this.url = cfg.url || "";
     this.method = (cfg.method || "POST").toUpperCase();
     this.headers = { ...(cfg.headers || {}) };
@@ -423,26 +508,31 @@ class CustomWebhookNotifier {
       }
     }
 
-    const resp = await this.fetchImpl(targetUrl, {
-      method: this.method,
-      headers,
-      body,
-      signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
-    });
+    const resp = await fetchWithRetry(
+      this.fetchImpl,
+      targetUrl,
+      {
+        method: this.method,
+        headers,
+        body,
+      },
+      { sleepImpl: this.sleepImpl }
+    );
     const ok = [200, 201, 202, 204].includes(resp.status);
     const respText = ok ? "" : await resp.text();
     return {
       name: this.name,
       ok,
-      detail: ok ? `HTTP ${resp.status} 推送成功` : `HTTP ${resp.status}: ${respText.slice(0, 200)}`,
+      detail: ok ? `HTTP ${resp.status} 推送成功` : `HTTP ${resp.status}: ${truncateText(respText, 200)}`,
     };
   }
 }
 
 class QmsgNotifier {
-  constructor(cfg, fetchImpl) {
+  constructor(cfg, fetchImpl, sleepImpl = defaultSleep) {
     this.name = "Qmsg";
     this.fetchImpl = fetchImpl;
+    this.sleepImpl = sleepImpl;
     this.key = String(cfg.key || "").trim();
     this.baseUrl = String(cfg.base_url || "https://qmsg.zendee.cn")
       .trim()
@@ -455,16 +545,21 @@ class QmsgNotifier {
     }
     const url = `${this.baseUrl}/send/${encodeURIComponent(this.key)}`;
     const form = new URLSearchParams({ msg: message });
-    const { status, json, text } = await fetchJson(this.fetchImpl, url, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: form.toString(),
-    });
+    const { status, json, text } = await fetchJson(
+      this.fetchImpl,
+      url,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: form.toString(),
+      },
+      this.sleepImpl
+    );
     const ok = Boolean(json?.success);
     return {
       name: this.name,
       ok,
-      detail: ok ? "推送成功" : json?.reason || text || `HTTP ${status}`,
+      detail: ok ? "推送成功" : truncateText(json?.reason || text, 200) || `HTTP ${status}`,
     };
   }
 }
@@ -527,7 +622,7 @@ class EmailNotifier {
       });
       return { name: this.name, ok: true, detail: "推送成功" };
     } catch (err) {
-      return { name: this.name, ok: false, detail: err.message || String(err) };
+      return { name: this.name, ok: false, detail: formatNotifierError(err) };
     } finally {
       transporter.close();
     }
@@ -535,9 +630,10 @@ class EmailNotifier {
 }
 
 class WeChatMPNotifier {
-  constructor(cfg, fetchImpl) {
+  constructor(cfg, fetchImpl, sleepImpl = defaultSleep) {
     this.name = "WeChatMP";
     this.fetchImpl = fetchImpl;
+    this.sleepImpl = sleepImpl;
     this.appId = String(cfg.app_id || "").trim();
     this.appSecret = String(cfg.app_secret || "").trim();
     this.templateId = String(cfg.template_id || "").trim();
@@ -561,7 +657,7 @@ class WeChatMPNotifier {
       `&appid=${encodeURIComponent(this.appId)}` +
       `&secret=${encodeURIComponent(this.appSecret)}`;
 
-    const tokenResp = await fetchJson(this.fetchImpl, tokenUrl, { method: "GET" });
+    const tokenResp = await fetchJson(this.fetchImpl, tokenUrl, { method: "GET" }, this.sleepImpl);
     const accessToken = tokenResp.json?.access_token;
     if (!accessToken) {
       const errcode = tokenResp.json?.errcode;
@@ -569,10 +665,14 @@ class WeChatMPNotifier {
         errcode === 40164
           ? "（微信公众平台 IP 白名单限制：EdgeOne 无固定公网出口 IP）"
           : "";
+      const errDetail = truncateText(
+        tokenResp.json ? JSON.stringify(tokenResp.json) : tokenResp.text || `HTTP ${tokenResp.status}`,
+        200
+      );
       return {
         name: this.name,
         ok: false,
-        detail: `获取 access_token 失败${hint}: ${tokenResp.json ? JSON.stringify(tokenResp.json) : tokenResp.text}`,
+        detail: `获取 access_token 失败${hint}: ${errDetail}`,
       };
     }
 
@@ -593,24 +693,28 @@ class WeChatMPNotifier {
     };
 
     const sendUrl = `${this.apiBase}/cgi-bin/message/template/send?access_token=${encodeURIComponent(accessToken)}`;
-    const { status, json, text } = await fetchJson(this.fetchImpl, sendUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
+    const { status, json, text } = await fetchJson(
+      this.fetchImpl,
+      sendUrl,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      },
+      this.sleepImpl
+    );
     const ok = json?.errcode === 0;
     return {
       name: this.name,
       ok,
-      detail: ok ? "推送成功" : json?.errmsg || text || `HTTP ${status}`,
+      detail: ok ? "推送成功" : truncateText(json?.errmsg || text, 200) || `HTTP ${status}`,
     };
   }
 }
 
 export class NotifierManager {
-  constructor(config = {}, fetchImpl = fetch) {
+  constructor(config = {}, fetchImpl = fetch, { sleepImpl = defaultSleep } = {}) {
     this.notifiers = [];
-    this.pendingChannels = [];
     const notifyCfg = config.notify || {};
 
     // 兼容老版本顶层 qmsg_key
@@ -618,12 +722,12 @@ export class NotifierManager {
     const qmsgKey = qmsgCfg.key || config.qmsg_key;
     if (qmsgKey) {
       qmsgCfg.key = qmsgKey;
-      this.notifiers.push(new QmsgNotifier(qmsgCfg, fetchImpl));
+      this.notifiers.push(new QmsgNotifier(qmsgCfg, fetchImpl, sleepImpl));
     }
 
     const onebotCfg = notifyCfg.onebot || {};
     if (onebotCfg.url) {
-      this.notifiers.push(new OneBotNotifier(onebotCfg, fetchImpl));
+      this.notifiers.push(new OneBotNotifier(onebotCfg, fetchImpl, sleepImpl));
     }
 
     const emailCfg = notifyCfg.email || {};
@@ -633,22 +737,22 @@ export class NotifierManager {
 
     const wecomCfg = notifyCfg.wecom || {};
     if (wecomCfg.webhook_url) {
-      this.notifiers.push(new WeComNotifier(wecomCfg, fetchImpl));
+      this.notifiers.push(new WeComNotifier(wecomCfg, fetchImpl, sleepImpl));
     }
 
     const wechatMpCfg = notifyCfg.wechat_mp || {};
     if (wechatMpCfg.app_id) {
-      this.notifiers.push(new WeChatMPNotifier(wechatMpCfg, fetchImpl));
+      this.notifiers.push(new WeChatMPNotifier(wechatMpCfg, fetchImpl, sleepImpl));
     }
 
     const scCfg = notifyCfg.serverchan || {};
     if (scCfg.send_key) {
-      this.notifiers.push(new ServerChanNotifier(scCfg, fetchImpl));
+      this.notifiers.push(new ServerChanNotifier(scCfg, fetchImpl, sleepImpl));
     }
 
     const sc3Cfg = notifyCfg.serverchan3 || {};
     if (sc3Cfg.send_key || (Array.isArray(sc3Cfg.send_keys) && sc3Cfg.send_keys.length)) {
-      this.notifiers.push(new ServerChan3Notifier(sc3Cfg, fetchImpl));
+      this.notifiers.push(new ServerChan3Notifier(sc3Cfg, fetchImpl, sleepImpl));
     }
 
     const barkCfg = notifyCfg.bark || {};
@@ -657,38 +761,38 @@ export class NotifierManager {
       barkCfg.device_key ||
       (Array.isArray(barkCfg.device_keys) && barkCfg.device_keys.length)
     ) {
-      this.notifiers.push(new BarkNotifier(barkCfg, fetchImpl));
+      this.notifiers.push(new BarkNotifier(barkCfg, fetchImpl, sleepImpl));
     }
 
     const tgCfg = notifyCfg.telegram || {};
     if (tgCfg.bot_token && tgCfg.chat_id) {
-      this.notifiers.push(new TelegramNotifier(tgCfg, fetchImpl));
+      this.notifiers.push(new TelegramNotifier(tgCfg, fetchImpl, sleepImpl));
     }
 
     const dtCfg = notifyCfg.dingtalk || {};
     if (dtCfg.webhook_url) {
-      this.notifiers.push(new DingTalkNotifier(dtCfg, fetchImpl));
+      this.notifiers.push(new DingTalkNotifier(dtCfg, fetchImpl, sleepImpl));
     }
 
     const cwCfg = notifyCfg.custom_webhook || {};
     if (cwCfg.url) {
-      this.notifiers.push(new CustomWebhookNotifier(cwCfg, fetchImpl));
+      this.notifiers.push(new CustomWebhookNotifier(cwCfg, fetchImpl, sleepImpl));
     }
   }
 
   async sendAll(message) {
-    const results = [];
-    for (const notifier of this.notifiers) {
-      try {
-        results.push(await notifier.send(message));
-      } catch (err) {
-        results.push({
-          name: notifier.name,
-          ok: false,
-          detail: err.message || String(err),
-        });
-      }
-    }
-    return results;
+    return Promise.all(
+      this.notifiers.map(async (notifier) => {
+        try {
+          return await notifier.send(message);
+        } catch (err) {
+          return {
+            name: notifier.name,
+            ok: false,
+            detail: formatNotifierError(err),
+          };
+        }
+      })
+    );
   }
 }

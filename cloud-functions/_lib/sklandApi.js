@@ -235,9 +235,10 @@ function formatRequestError(url, err) {
 }
 
 export class SklandAPI {
-  constructor({ maxRetries = 3, requestTimeoutMs = 15000, fetchImpl = fetch, sleepImpl } = {}) {
+  constructor({ maxRetries = 3, requestTimeoutMs = 15000, deadlineMs = null, fetchImpl = fetch, sleepImpl } = {}) {
     this.maxRetries = maxRetries;
     this.requestTimeoutMs = requestTimeoutMs;
+    this.deadlineMs = Number.isFinite(deadlineMs) ? deadlineMs : null;
     this.fetchImpl = fetchImpl;
     this.sleepImpl = sleepImpl || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     this._did = null;
@@ -251,6 +252,15 @@ export class SklandAPI {
     let lastError = null;
 
     for (let attempt = 1; attempt <= this.maxRetries; attempt++) {
+      let timeoutMs = this.requestTimeoutMs;
+      if (this.deadlineMs !== null) {
+        const remainingMs = this.deadlineMs - Date.now();
+        if (remainingMs <= 1500) {
+          throw formatRequestError(url, lastError || new Error("已达单次执行时间上限"));
+        }
+        timeoutMs = Math.max(1000, Math.min(this.requestTimeoutMs, remainingMs - 500));
+      }
+
       try {
         const reqHeaders = { ...headers };
         let body;
@@ -270,7 +280,7 @@ export class SklandAPI {
           method,
           headers: reqHeaders,
           body,
-          signal: AbortSignal.timeout(this.requestTimeoutMs),
+          signal: AbortSignal.timeout(timeoutMs),
         });
         const text = await resp.text();
         try {
@@ -281,7 +291,11 @@ export class SklandAPI {
       } catch (err) {
         lastError = err;
         if (attempt < this.maxRetries) {
-          await this.sleepImpl(1500 * attempt);
+          const backoffMs = 1500 * attempt;
+          if (this.deadlineMs !== null && Date.now() + backoffMs + 2000 > this.deadlineMs) {
+            break;
+          }
+          await this.sleepImpl(backoffMs);
         }
       }
     }
@@ -459,10 +473,22 @@ export class SklandAPI {
     const bodyStr = JSON.stringify({ gameId: binding.gameId, uid: binding.uid });
     const headers = this._getSignedHeaders(url, "POST", bodyStr, cred, did);
 
-    const response = await this._request("POST", url, {
-      headers,
-      rawBody: bodyStr,
-    });
+    let response;
+    try {
+      response = await this._request("POST", url, {
+        headers,
+        rawBody: bodyStr,
+      });
+    } catch (err) {
+      return {
+        success: false,
+        game: "明日方舟",
+        nickname: binding.nickname,
+        channel: binding.channelName,
+        awards: [],
+        error: err.message || String(err),
+      };
+    }
 
     if (response?.code !== 0) {
       return {

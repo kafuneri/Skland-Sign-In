@@ -1,0 +1,29 @@
+name: Keepalive
+
+on:
+  schedule:
+    # 每月 1 号 UTC 03:17（北京时间 11:17）执行一次，间隔约 30 天，远小于 60 天阈值
+    - cron: '17 3 1 * *'
+  # 允许手动触发测试
+  workflow_dispatch:
+
+# 关键：必须授予仓库写入权限，否则 git push 会报 403 权限不足
+permissions:
+  contents: write
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Create empty commit and push
+        run: |
+          # 配置提交者信息（使用 GitHub 官方 Actions 机器人账号）
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          # 生成空提交，不修改任何文件也不污染仓库目录
+          git commit --allow-empty -m "chore: keep workflow alive [skip ci]"
+          git push
